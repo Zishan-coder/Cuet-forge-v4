@@ -1,639 +1,727 @@
 
-const crypto=require('node:crypto');
-const {initializeApp,cert,getApps}=require('firebase-admin/app');
-const {getFirestore,FieldValue}=require('firebase-admin/firestore');
-const chapters=require('../../chapters.json');
+const crypto = require("node:crypto");
+const {
+  initializeApp,
+  cert,
+  getApps
+} = require("firebase-admin/app");
+const {
+  getFirestore,
+  FieldValue
+} = require("firebase-admin/firestore");
 
-const reply=(statusCode,data)=>({
- statusCode,
- headers:{
-  'Content-Type':'application/json',
-  'Cache-Control':'no-store'
- },
- body:JSON.stringify(data)
+const chapters = require("../../chapters.json");
+
+const TYPES = ["Theory", "Numerical", "Mixed"];
+
+const reply = (statusCode, data) => ({
+  statusCode,
+  headers: {
+    "Content-Type": "application/json",
+    "Cache-Control": "no-store"
+  },
+  body: JSON.stringify(data)
 });
 
-const norm=s=>s.toLowerCase()
- .normalize('NFKC')
- .replace(/\d+(?:\.\d+)?/g,'#')
- .replace(/[^\p{L}#]+/gu,' ')
- .trim();
-
-const tokens=s=>new Set(
- norm(s).split(' ').filter(x=>x.length>2)
-);
-
-function similar(a,b){
- if(typeof a!=='string'||typeof b!=='string'||!a.trim()||!b.trim())return false;
- if(norm(a)===norm(b))return true;
- const x=tokens(a),y=tokens(b);
- let n=0;
- for(const t of x)if(y.has(t))n++;
- return n/Math.max(1,x.size+y.size-n)>=.72;
-}
-
-const hash=s=>crypto.createHash('sha256')
- .update(s).digest('hex');
-
-// JSON mode only: no constrained schema.
-const types=['Theory','Numerical','Mixed'];
-const targets={
- Theory:7,
- Numerical:10,
- Mixed:3
-};
-
-function parseOutput(text){
- const s=text.trim()
-  .replace(/^```(?:json)?\s*/i,'')
-  .replace(/\s*```$/,'');
-
- const parsed=JSON.parse(s);
- const qs=Array.isArray(parsed)?parsed:parsed?.questions;
-
- if(!Array.isArray(qs))
-  throw Error('Response has no questions array');
-
- return qs;
-}
-
-function normalize(q,allowed){
- if(!q||typeof q!=='object')
-  throw Error('not an object');
-
- const str=v=>typeof v==='string'?v.trim():'';
-
- const stem=str(q.q);
- const pattern=str(q.pattern);
- const chapter=str(q.c);
-
- const c=allowed.find(
-  v=>v.toLowerCase()===chapter.toLowerCase()
- )||(allowed.length===1&&!chapter?allowed[0]:null);
-
- const type=types.find(
-  v=>v.toLowerCase()===str(q.type).toLowerCase()
- );
-
- const opts=Array.isArray(q.opts)?q.opts.map(str):[];
-
- if(!c||!type)
-  throw Error('invalid chapter or type');
-
- if(stem.length<20||pattern.length<10)
-  throw Error('missing stem or pattern');
-
- if(
-  opts.length!==4||
-  opts.some(v=>!v)||
-  new Set(opts.map(v=>v.toLowerCase())).size!==4
- )
-  throw Error('invalid options');
-
- let correct=str(q.correct);
-
- if(!opts.includes(correct)){
-  const m=correct.match(/^(?:option\s*)?([A-D])\.?$/i);
-  if(m)
-   correct=opts[m[1].toUpperCase().charCodeAt(0)-65];
- }
-
- if(!opts.includes(correct))
-  throw Error('invalid answer');
-
- const steps=Array.isArray(q.steps)
-  ?q.steps.map(str).filter(Boolean)
-  :[];
-
- if(steps.length<5||steps.some(s=>s.length<8))
-  throw Error('missing solution steps');
-
- const out={
-  q:stem.replace(/;/g,'.'),
-  c,
-  type,
-  pattern,
-  opts,
-  correct,
-  steps
- };
-
- if(q.graph!=null){
-  const g=q.graph;
-
-  if(
-   !str(g.title)||
-   !str(g.xLabel)||
-   !str(g.yLabel)||
-   !Array.isArray(g.points)||
-   g.points.length<2||
-   g.points.length>30||
-   !g.points.every(p=>
-    Array.isArray(p)&&
-    p.length===2&&
-    p.every(n=>
-     typeof n==='number'&&
-     Number.isFinite(n)&&
-     n>=0&&n<=1
-    )
-   )
-  )
-   throw Error('invalid graph');
-
-  out.graph={
-   title:g.title,
-   xLabel:g.xLabel,
-   yLabel:g.yLabel,
-   points:g.points
-  };
- }
-
- return out;
-}
-
-function valid(q,allowed){
- try{
-  normalize(q,allowed);
-  return true;
- }catch{
-  return false;
- }
-}
-
-function collect(raw,allowed,history,accepted,limits){
- const counts=Object.fromEntries(
-  types.map(t=>[t,0])
- );
-
- const rejects={};
-
- for(const item of raw){
-  try{
-   const q=normalize(item,allowed);
-
-   if(counts[q.type]>=limits[q.type])
-    throw Error('extra question of type');
-
-   if(
-    [...history,...accepted].some(
-     o=>similar(o.q,q.q)||similar(o.pattern,q.pattern)
-    )
-   )
-    throw Error('duplicate stem or pattern');
-
-   accepted.push(q);
-   counts[q.type]++;
-
-  }catch(e){
-   rejects[e.message]=(rejects[e.message]||0)+1;
-  }
- }
-
- return {counts,rejects};
-}
-
-async function ai(prompt,allowed,history){
-
- const key=process.env.GEMINI_API_KEY.trim();
-
- const base='https://generativelanguage.googleapis.com/v1beta/';
-
- const deadline=Date.now()+45000;
-
- const headers={
-  'Content-Type':'application/json',
-  'x-goog-api-key':key
- };
-
- const clean=v=>String(v||'')
-  .split(key).join('[redacted]')
-  .replace(/(?:AIza|AQ\.)[A-Za-z0-9_.-]{15,}/g,'[redacted]')
-  .slice(0,500);
-
- const configured=(
-  process.env.GEMINI_MODEL||'gemini-3.1-flash-lite'
- ).trim().replace(/^models\//,'');
-
- const models=[...new Set([
-  'gemini-3.1-flash-lite',
-  'gemini-3.5-flash-lite',
-  configured,
-  'gemini-flash-lite-latest'
- ])];
-
- const accepted=[];
-
- let last='No response';
- let preferred=models[0];
- let cursor=0;
-
- const missing=()=>Object.fromEntries(
-  types.map(t=>[
-   t,
-   targets[t]-accepted.filter(q=>q.type===t).length
-  ])
- );
-
- for(
-  let attempt=0;
-  attempt<6&&Date.now()<deadline-2500;
-  attempt++
- ){
-
-  const need=missing();
-
-  const total=Object.values(need)
-   .reduce((a,b)=>a+b,0);
-
-  if(!total)break;
-
-  const model=preferred||models[cursor++%models.length];
-
-  const request=prompt+
-   '\nCURRENT REQUEST OVERRIDES earlier question counts: generate exactly '+
-   total+
-   ' questions with these counts '+
-   JSON.stringify(need)+
-   '. Return only {"questions":[...]}. Each question must use q,c,type,pattern,opts,correct,steps and optional graph. Use exactly four distinct option strings, correct as the full option text, and five concise but substantive solution sentences. Avoid these already accepted patterns and stems: '+
-   JSON.stringify(
-    accepted.map(q=>({
-     q:q.q,
-     pattern:q.pattern
-    }))
-   )+'.';
-
-  try{
-
-   const r=await fetch(
-    base+'models/'+encodeURIComponent(model)+':generateContent',
-    {
-     method:'POST',
-     headers,
-     body:JSON.stringify({
-      contents:[
-       {
-        parts:[
-         {text:request}
-        ]
-       }
-      ],
-      generationConfig:{
-       responseMimeType:'application/json',
-       temperature:.55,
-       maxOutputTokens:16000
-      }
-     }),
-     signal:AbortSignal.timeout(
-      Math.min(deadline-Date.now()-500,26000)
-     )
-    }
-   );
-
-   const raw=await r.text();
-   let d;
-
-   try{
-    d=JSON.parse(raw);
-   }catch{
-    throw Error('Non-JSON HTTP '+r.status);
-   }
-
-   if(!r.ok){
-
-    last='HTTP '+r.status+' '+
-     clean(d.error?.status)+' '+
-     clean(d.error?.message);
-
-    console.warn('Gemini',model,last);
-
-    if([401,403].includes(r.status))
-     throw Object.assign(Error(last),{fatal:true});
-
-    preferred=null;
-
-    if(cursor===0)cursor=1;
-
-    continue;
-   }
-
-   const candidate=d.candidates?.[0];
-
-   const output=candidate?.content?.parts
-    ?.filter(p=>!p.thought)
-    .map(p=>p.text||'')
-    .join('');
-
-   if(!output)
-    throw Error(
-     'Empty response '+
-     (candidate?.finishReason||'unknown')
-    );
-
-   const result=collect(
-    parseOutput(output),
-    allowed,
-    history,
-    accepted,
-    need
-   );
-
-   last='Accepted '+accepted.length+
-    '/20, rejected '+
-    JSON.stringify(result.rejects);
-
-   console.log('Gemini',model,last);
-
-   preferred=Object.values(result.counts)
-    .some(Boolean)?model:null;
-
-  }catch(e){
-
-   last=clean(e.message);
-
-   console.warn('Gemini',model,last);
-
-   if(e.fatal)break;
-
-   preferred=null;
-
-   if(cursor===0)cursor=1;
-  }
- }
-
- if(accepted.length!==20)
-  throw Error(
-   'AI provider: '+last+
-   '; validated '+accepted.length+
-   '/20. Missing '+JSON.stringify(missing())
+const str = v =>
+  typeof v === "string" ? v.trim() : "";
+
+const canonical = s =>
+  String(s || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
+
+const norm = s =>
+  String(s || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\d+(?:\.\d+)?/g, "#")
+    .replace(/[^\p{L}#]+/gu, " ")
+    .trim();
+
+function similar(a, b) {
+  const x = norm(a);
+  const y = norm(b);
+
+  if (!x || !y) return false;
+  if (x === y) return true;
+
+  const A = new Set(
+    x.split(" ").filter(t => t.length > 2)
   );
 
- return accepted;
+  const B = new Set(
+    y.split(" ").filter(t => t.length > 2)
+  );
+
+  let common = 0;
+
+  for (const t of A) {
+    if (B.has(t)) common++;
+  }
+
+  return common /
+    Math.max(1, A.size + B.size - common) >= 0.72;
 }
 
-exports.handler=async e=>{
+function hash(s) {
+  return crypto.createHash("sha256")
+    .update(s)
+    .digest("hex");
+}
 
- if(e.httpMethod!=='POST')
-  return reply(405,{error:'POST required'});
+function text(v) {
+  if (typeof v === "string") return v.trim();
+  if (typeof v === "number") return String(v);
 
- let lock;
- let owner=crypto.randomUUID();
- let db;
-
- try{
-
-  const {subject,chapter,level}=JSON.parse(e.body||'{}');
-
-  if(
-   !Object.hasOwn(chapters,subject)||
-   !['Easy','Medium','Difficult'].includes(level)||
-   !(
-    chapter==='Full subject'||
-    chapters[subject].includes(chapter)
-   )
-  )
-   return reply(400,{
-    error:'Invalid test selection.'
-   });
-
-  for(const key of [
-   'FIREBASE_SERVICE_ACCOUNT',
-   'FIREBASE_PROJECT_ID',
-   'GEMINI_API_KEY'
-  ]){
-   if(
-    !process.env[key]?.trim()||
-    process.env[key].trim()==='undefined'
-   )
-    throw Error(
-     'Configuration: missing '+key+' in function runtime'
+  if (v && typeof v === "object") {
+    return text(
+      v.text ??
+      v.value ??
+      v.option ??
+      v.content ??
+      v.explanation ??
+      v.answer
     );
   }
 
-  let account;
+  return "";
+}
 
-  try{
-   account=JSON.parse(
-    process.env.FIREBASE_SERVICE_ACCOUNT
-   );
-  }catch{
-   throw Error(
-    'Configuration: FIREBASE_SERVICE_ACCOUNT must contain valid JSON'
-   );
+function parseQuestions(raw) {
+  let s = String(raw || "")
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "");
+
+  let data;
+
+  try {
+    data = JSON.parse(s);
+  } catch {
+    const first = s.indexOf("[");
+    const last = s.lastIndexOf("]");
+
+    if (first < 0 || last < first) {
+      throw Error("Gemini returned incomplete JSON");
+    }
+
+    data = JSON.parse(
+      s.slice(first, last + 1)
+    );
   }
 
-  if(
-   !account?.private_key||
-   !account?.client_email||
-   !account?.project_id
-  )
-   throw Error(
-    'Configuration: service account JSON is incomplete'
-   );
+  const questions = Array.isArray(data)
+    ? data
+    : data.questions ??
+      data.mcqs ??
+      data.items ??
+      data.data;
 
-  if(
-   account.project_id!==
-   process.env.FIREBASE_PROJECT_ID.trim()
-  )
-   throw Error(
-    'Configuration: Firebase project IDs do not match'
-   );
+  if (!Array.isArray(questions)) {
+    throw Error("Missing question array");
+  }
 
-  if(!getApps().length)
-   initializeApp({
-    credential:cert(account),
-    projectId:process.env.FIREBASE_PROJECT_ID.trim()
-   });
+  return questions;
+}
 
-  db=getFirestore();
+function resolveChapter(q, allowed) {
+  if (allowed.length === 1) {
+    return allowed[0];
+  }
 
-  lock=db.doc('forgeControl/generation');
+  const id = q.chapterId ??
+    q.chapter_id ??
+    q.chapterNumber;
 
-  await db.runTransaction(async t=>{
+  if (id !== undefined && id !== null) {
+    const n = Number(id);
 
-   const d=(await t.get(lock)).data()||{};
+    if (
+      Number.isInteger(n) &&
+      n >= 1 &&
+      n <= allowed.length
+    ) {
+      return allowed[n - 1];
+    }
+  }
 
-   if(d.until>Date.now())
-    throw Error(
-     'Another test is being prepared. Try again shortly.'
+  const raw = text(q.c ?? q.chapter ?? q.topic);
+
+  if (/^\d+$/.test(raw)) {
+    const n = Number(raw);
+    if (allowed[n - 1]) return allowed[n - 1];
+  }
+
+  const name = canonical(raw);
+
+  if (!name) return null;
+
+  const exact = allowed.find(
+    c => canonical(c) === name
+  );
+
+  if (exact) return exact;
+
+  const matches = allowed.filter(c =>
+    canonical(c).includes(name) ||
+    name.includes(canonical(c))
+  );
+
+  return matches.length === 1
+    ? matches[0]
+    : null;
+}
+
+function normalize(q, allowed, type) {
+  if (!q || typeof q !== "object") {
+    throw Error("Invalid question object");
+  }
+
+  const stem = text(
+    q.q ??
+    q.question ??
+    q.stem ??
+    q.questionText
+  ).replace(/;/g, ".");
+
+  if (stem.length < 12) {
+    throw Error("Missing question text");
+  }
+
+  const chapter = resolveChapter(q, allowed);
+
+  if (!chapter) {
+    throw Error("Unknown chapter");
+  }
+
+  let rawOptions = q.opts ??
+    q.options ??
+    q.choices;
+
+  if (
+    rawOptions &&
+    !Array.isArray(rawOptions) &&
+    typeof rawOptions === "object"
+  ) {
+    rawOptions = Object.values(rawOptions);
+  }
+
+  const opts = Array.isArray(rawOptions)
+    ? rawOptions.map(v =>
+        text(v).replace(/^[A-D][.)]\s+/i, "")
+      )
+    : [];
+
+  if (
+    opts.length !== 4 ||
+    opts.some(v => !v) ||
+    new Set(opts.map(canonical)).size !== 4
+  ) {
+    throw Error("Invalid options");
+  }
+
+  const rawAnswer = q.correct ??
+    q.answer ??
+    q.correctAnswer ??
+    q.correct_answer ??
+    q.correctOption ??
+    q.correct_option;
+
+  let correct = text(rawAnswer);
+
+  if (q.answerIndex !== undefined) {
+    correct = opts[Number(q.answerIndex)];
+  } else if (q.correctIndex !== undefined) {
+    correct = opts[Number(q.correctIndex)];
+  } else if (
+    typeof rawAnswer === "number" &&
+    !opts.includes(correct)
+  ) {
+    correct = opts[rawAnswer];
+  }
+
+  if (!opts.includes(correct)) {
+    const letter = str(correct).match(
+      /^(?:option\s*)?([A-D])[.)]?$/i
     );
 
-   if(d.last>Date.now()-15000)
-    throw Error(
-     'Please wait 15 seconds before generating another test.'
+    if (letter) {
+      correct = opts[
+        letter[1].toUpperCase().charCodeAt(0) - 65
+      ];
+    }
+  }
+
+  if (!opts.includes(correct)) {
+    correct = opts.find(
+      o => canonical(o) === canonical(correct)
+    );
+  }
+
+  if (!correct || !opts.includes(correct)) {
+    throw Error("Invalid correct answer");
+  }
+
+  let solution = q.steps ??
+    q.solution ??
+    q.explanation ??
+    q.reasoning ??
+    q.detailedSolution;
+
+  if (
+    solution &&
+    typeof solution === "object" &&
+    !Array.isArray(solution)
+  ) {
+    solution = solution.steps ??
+      Object.values(solution);
+  }
+
+  let steps = Array.isArray(solution)
+    ? solution.map(text).filter(Boolean)
+    : text(solution)
+        .split(/\n+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+
+  if (
+    steps.length === 1 &&
+    steps[0].length > 100
+  ) {
+    steps = steps[0]
+      .split(/(?<=[.!?])\s+(?=[A-Z])/)
+      .map(s => s.trim())
+      .filter(Boolean);
+  }
+
+  if (
+    steps.length < 3 ||
+    steps.join(" ").length < 80
+  ) {
+    throw Error("Incomplete solution");
+  }
+
+  const pattern = text(
+    q.pattern ??
+    q.concept ??
+    q.method ??
+    q.approach
+  );
+
+  if (pattern.length < 5) {
+    throw Error("Missing question pattern");
+  }
+
+  const result = {
+    q: stem,
+    c: chapter,
+    type,
+    pattern,
+    opts,
+    correct,
+    steps
+  };
+
+  if (q.graph) {
+    const g = q.graph;
+
+    if (
+      !g.title ||
+      !g.xLabel ||
+      !g.yLabel ||
+      !Array.isArray(g.points) ||
+      g.points.length < 2 ||
+      !g.points.every(p =>
+        Array.isArray(p) &&
+        p.length === 2 &&
+        p.every(n =>
+          typeof n === "number" &&
+          Number.isFinite(n) &&
+          n >= 0 &&
+          n <= 1
+        )
+      )
+    ) {
+      throw Error("Invalid graph");
+    }
+
+    result.graph = {
+      title: text(g.title),
+      xLabel: text(g.xLabel),
+      yLabel: text(g.yLabel),
+      points: g.points
+    };
+  }
+
+  return result;
+}
+
+function getDB() {
+  for (const name of [
+    "GEMINI_API_KEY",
+    "FIREBASE_PROJECT_ID",
+    "FIREBASE_SERVICE_ACCOUNT"
+  ]) {
+    if (!process.env[name]?.trim()) {
+      throw Error("Missing environment variable: " + name);
+    }
+  }
+
+  if (!getApps().length) {
+    let account;
+
+    try {
+      account = JSON.parse(
+        process.env.FIREBASE_SERVICE_ACCOUNT
+      );
+    } catch {
+      throw Error("Invalid Firebase service account JSON");
+    }
+
+    initializeApp({
+      credential: cert(account),
+      projectId: process.env.FIREBASE_PROJECT_ID.trim()
+    });
+  }
+
+  return getFirestore();
+}
+
+async function generateBatch({
+  subject,
+  allowed,
+  level,
+  type,
+  count,
+  history,
+  deadline
+}) {
+  const key = process.env.GEMINI_API_KEY.trim();
+
+  const models = [...new Set([
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash-lite",
+    process.env.GEMINI_MODEL || "gemini-flash-latest",
+    "gemini-flash-lite-latest"
+  ].map(m => m.trim().replace(/^models\//, "")))];
+
+  const accepted = [];
+  let lastError = "No valid response";
+
+  for (const model of models) {
+    const remainingTime = deadline - Date.now();
+
+    if (remainingTime < 3500) break;
+
+    const need = count - accepted.length;
+
+    if (need <= 0) break;
+
+    const chapterMap = allowed.map(
+      (name, i) => ({
+        id: i + 1,
+        name
+      })
     );
 
-   t.set(lock,{
-    owner,
-    until:Date.now()+120000,
-    last:Date.now()
-   });
-  });
-
-  const allowed=chapter==='Full subject'
-   ?chapters[subject]
-   :[chapter];
-
-  const snap=await db.collection('forgeQuestions')
-   .where('subject','==',subject)
-   .get();
-
-  const old=snap.docs
-   .map(d=>d.data())
-   .filter(q=>allowed.includes(q.c));
-
-  const history=old.map(q=>({
-   q:q.q,
-   pattern:q.pattern
-  }));
-
-  const prompt=`
-Write a CUET UG ${subject} practice exam.
+    const prompt = `
+Create ${need} original CUET UG ${subject} MCQs.
 
 Difficulty: ${level}
-Chapters: ${JSON.stringify(allowed)}
+Question category: ${type}
 
-Exactly 20 original four-option single-answer MCQs:
-7 Theory, 10 Numerical, 3 Mixed.
+Allowed chapters:
+${JSON.stringify(chapterMap)}
 
-Easy is foundational CUET.
-Medium is standard CUET.
-Difficult is above standard but within syllabus.
+All questions must belong to the requested category.
 
-Natural English exam prose.
-No semicolons in stems.
-Units after numbers.
-No formula hints or formula headings.
+Theory: conceptual, statement, assertion-reason.
+Numerical: calculations requiring actual reasoning.
+Mixed: conceptual application combined with calculation.
 
-Distinct conceptual approaches, not just different
-numbers or paraphrases.
+Write natural English examination questions.
+Do not use semicolons in question stems.
+Write proper scientific units.
+Avoid formula hints in question wording.
+Every question must be self-contained.
+Do not refer to missing diagrams.
 
-Include assertion-reason, statement, case or graph
-questions where suitable.
+Use exactly four distinct answer options.
+Only one option may be correct.
+Solve each question carefully.
+Provide at least five useful solution steps.
+Explain why the other options are wrong.
 
-For graphs optionally supply graph object with
-title, xLabel, yLabel, points as normalized [x,y]
-pairs in [0,1], schematic only.
+Use distinct concepts and solution methods.
+Do not merely change numerical values.
 
-No graph questions requiring unreadable numerical scales.
+Avoid these previous questions and patterns:
+${JSON.stringify(
+  [...history, ...accepted]
+    .slice(-100)
+    .map(q => ({
+      q: q.q,
+      pattern: q.pattern
+    }))
+)}
 
-All questions must be self-contained.
+Return JSON only, using this exact structure:
 
-Solve independently and check every option,
-rounding and units.
+{
+  "questions": [
+    {
+      "q": "Complete question",
+      "chapterId": 1,
+      "pattern": "Specific underlying conceptual task",
+      "opts": ["Option one", "Option two", "Option three", "Option four"],
+      "correct": "A",
+      "steps": [
+        "Explain the principle",
+        "Explain the method",
+        "Apply the given information",
+        "Derive the answer",
+        "Explain the incorrect alternatives"
+      ]
+    }
+  ]
+}
 
-Provide at least five substantive steps including
-concept, formula if relevant, substitution,
-calculation, final answer and why distractors fail.
-
-Return JSON object:
-{questions:[{q,c,type,pattern,opts,correct,steps,graph?}]}
-
-Pattern must describe the underlying solution
-method and conceptual task, without numbers,
-not merely the chapter.
-
-Avoid all these prior stems AND patterns:
-
-${JSON.stringify(history.slice(-150))}
-
-No duplicate patterns within the test.
-
-Order questions:
-1-7 Theory
-8-17 Numerical
-18-20 Mixed
-
-Use correct as the full exact answer option text.
-
-Each step must be a meaningful complete sentence
-of at least 15 characters.
-
-Omit graph entirely unless required.
-
-Return only JSON.
+chapterId must be a number from the allowed chapter list.
+correct must be A, B, C or D.
+The example is a format example, not an actual question.
+Generate exactly ${need} questions.
 `;
 
-  const qs=await ai(prompt,allowed,history);
+    try {
+      const res = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models/" +
+        encodeURIComponent(model) +
+        ":generateContent",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": key
+          },
+          body: JSON.stringify({
+            contents: [{
+              parts: [{ text: prompt }]
+            }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              temperature: 0.65,
+              maxOutputTokens: 8192
+            }
+          }),
+          signal: AbortSignal.timeout(
+            Math.min(
+              18000,
+              remainingTime - 2000
+            )
+          )
+        }
+      );
 
-  if(
-   !Array.isArray(qs)||
-   qs.length!==20||
-   !qs.every(q=>valid(q,allowed))||
-   ['Theory','Numerical','Mixed'].some(
-    (t,i)=>qs.filter(q=>q.type===t).length!==[7,10,3][i]
-   )
-  )
-   throw Error(
-    'Generated test did not pass structure checks. Please retry.'
-   );
+      const data = await res.json();
 
-  const seen=[...history];
+      if (!res.ok) {
+        lastError =
+          "HTTP " + res.status + " " +
+          String(data.error?.message || "")
+            .split(key)
+            .join("[REDACTED]")
+            .slice(0, 350);
 
-  for(const q of qs){
+        console.warn(model, lastError);
 
-   if(
-    seen.some(o=>
-     similar(o.q,q.q)||
-     similar(o.pattern,q.pattern)
-    )
-   )
-    throw Error(
-     'A repeated question or pattern was detected. No test was saved. Please retry.'
-    );
+        if ([401, 403].includes(res.status)) {
+          break;
+        }
 
-   seen.push(q);
-  }
+        continue;
+      }
 
-  const batch=db.batch();
+      const output = data.candidates?.[0]
+        ?.content?.parts
+        ?.filter(p => !p.thought)
+        .map(p => p.text || "")
+        .join("");
 
-  for(const q of qs){
+      if (!output) {
+        throw Error("Gemini returned empty response");
+      }
 
-   batch.create(
-    db.collection('forgeQuestions').doc(
-     hash(norm(q.q))
-    ),
-    {
-     subject,
-     c:q.c,
-     q:q.q,
-     pattern:q.pattern,
-     created:FieldValue.serverTimestamp()
+      const raw = parseQuestions(output);
+
+      const rejected = {};
+
+      for (const item of raw) {
+        if (accepted.length >= count) break;
+
+        try {
+          const q = normalize(
+            item,
+            allowed,
+            type
+          );
+
+          const duplicate = [
+            ...history,
+            ...accepted
+          ].some(old =>
+            similar(old.q, q.q) ||
+            similar(old.pattern, q.pattern)
+          );
+
+          if (duplicate) {
+            throw Error("Duplicate question or pattern");
+          }
+
+          accepted.push(q);
+
+        } catch (err) {
+          rejected[err.message] =
+            (rejected[err.message] || 0) + 1;
+        }
+      }
+
+      lastError = JSON.stringify(rejected);
+
+      console.log(
+        model,
+        type,
+        "accepted",
+        accepted.length,
+        "/",
+        count,
+        "rejected",
+        lastError
+      );
+
+      if (accepted.length >= count) break;
+
+    } catch (err) {
+      lastError = String(err.message)
+        .split(key)
+        .join("[REDACTED]");
+
+      console.warn(model, lastError);
     }
-   );
   }
 
-  await batch.commit();
+  if (!accepted.length) {
+    throw Error(
+      "Generation failed: " + lastError
+    );
+  }
 
-  return reply(200,{
-   questions:qs
-  });
+  return accepted;
+}
 
- }catch(err){
+exports.handler = async event => {
+  const deadline = Date.now() + 25000;
 
-  console.error('Generation failure:',err.message);
+  if (event.httpMethod !== "POST") {
+    return reply(405, {
+      error: "POST required"
+    });
+  }
 
-  return reply(422,{
-   error:
-    err.message?.startsWith('AI provider')||
-    /^(Configuration:|Another|Please|History|Generated|A repeated)/.test(err.message)
-    ?err.message
-    :'Generation failed. Check Netlify function logs and configuration.'
-  });
+  try {
+    const body = JSON.parse(event.body || "{}");
 
- }finally{
+    const {
+      subject,
+      chapter,
+      level,
+      type
+    } = body;
 
-  if(lock&&db)
-   try{
+    const count = Number(body.count);
 
-    await db.runTransaction(async t=>{
+    if (
+      !Object.hasOwn(chapters, subject) ||
+      !["Easy", "Medium", "Difficult"].includes(level) ||
+      !TYPES.includes(type) ||
+      !Number.isInteger(count) ||
+      count < 1 ||
+      count > 5
+    ) {
+      return reply(400, {
+        error: "Invalid test configuration"
+      });
+    }
 
-     const d=(await t.get(lock)).data();
+    const allowed = chapter === "Full subject"
+      ? chapters[subject]
+      : chapters[subject].includes(chapter)
+        ? [chapter]
+        : [];
 
-     if(d?.owner===owner)
-      t.update(lock,{until:0});
+    if (!allowed.length) {
+      return reply(400, {
+        error: "Invalid chapter selection"
+      });
+    }
 
+    const db = getDB();
+
+    const snapshot = await db
+      .collection("forgeQuestions")
+      .where("subject", "==", subject)
+      .get();
+
+    const history = snapshot.docs
+      .map(d => d.data())
+      .filter(q => allowed.includes(q.c))
+      .map(q => ({
+        q: q.q,
+        pattern: q.pattern
+      }));
+
+    const questions = await generateBatch({
+      subject,
+      allowed,
+      level,
+      type,
+      count,
+      history,
+      deadline
     });
 
-   }catch{}
- }
+    const batch = db.batch();
+
+    for (const q of questions) {
+      const id = hash(norm(q.q));
+
+      batch.create(
+        db.collection("forgeQuestions").doc(id),
+        {
+          subject,
+          c: q.c,
+          q: q.q,
+          pattern: q.pattern,
+          created: FieldValue.serverTimestamp()
+        }
+      );
+    }
+
+    await batch.commit();
+
+    return reply(200, {
+      questions
+    });
+
+  } catch (err) {
+    console.error(
+      "Generation failure:",
+      err.message
+    );
+
+    return reply(422, {
+      error: err.message
+    });
+  }
 };

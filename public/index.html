@@ -1,6 +1,1176 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CUET Forge — Practice studio</title><style>
-*{box-sizing:border-box}body{margin:0;background:#f5f7fc;color:#17233b;font:16px/1.55 system-ui,sans-serif}header{background:white;border-bottom:1px solid #e2e7f0;padding:15px 5%;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:5}.brand{font-weight:850;color:#3730a3;letter-spacing:-.5px}main{max-width:1000px;margin:auto;padding:24px}h1{font-size:clamp(28px,5vw,44px);line-height:1.15;letter-spacing:-1.5px;margin:12px 0}h2{font-size:21px;line-height:1.35}p,small{color:#64748b}button,select{font:inherit;color:inherit;border:1px solid #dce2ee;background:white;border-radius:12px;padding:12px;min-height:46px;cursor:pointer}button:focus-visible,select:focus-visible{outline:3px solid #818cf8}button.active{background:#eef2ff;border-color:#6366f1;color:#3730a3;font-weight:700}button.primary{background:#4338ca;color:white;border-color:#4338ca;font-weight:750}button:disabled{opacity:.4;cursor:default}.panel{background:white;border:1px solid #e2e7f0;border-radius:20px;padding:22px;margin:16px 0;box-shadow:0 5px 18px #23366a08}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}.wide,select{width:100%}.subject{text-align:left;min-height:85px}.subject b{display:block}.tag{font-size:12px;font-weight:750;color:#4338ca;text-transform:uppercase;letter-spacing:1px}.hero{background:linear-gradient(120deg,#eef2ff,#fff);border:1px solid #dfe5ff;padding:25px;border-radius:22px}.option{display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin:9px 0;overflow-wrap:anywhere}.letter{border:1px solid #dce2ee;border-radius:8px;padding:5px 10px;flex-shrink:0}.palette{display:grid;grid-template-columns:repeat(10,1fr);gap:6px}.palette button{padding:5px;min-width:0}.correct{background:#e9f8ef!important;color:#166534!important;border-color:#86d6a3!important}.wrong{background:#fff0f0!important;color:#b91c1c!important;border-color:#f4a5a5!important}.skip{background:#f1f5f9!important;color:#475569!important}.marked{border:2px dashed #b7791f!important}.metric{font-size:28px;font-weight:800;display:block}.progress{height:7px;background:#e2e8f0;border-radius:8px;overflow:hidden}.progress i{display:block;background:#6366f1;height:100%}.actions{display:flex;gap:8px;flex-wrap:wrap}.actions button{flex:1}.step{padding:12px 0;border-bottom:1px solid #e2e8f0;overflow-wrap:anywhere}.step b{display:block;color:#4338ca}footer{font-size:12px;color:#64748b;margin:25px 0}#clock{font-variant-numeric:tabular-nums;font-weight:800;color:#4338ca}svg{max-width:100%;height:auto}@media(max-width:600px){main{padding:14px}header{padding:12px 14px}.panel{padding:15px;border-radius:16px}.hero{padding:18px}.grid{gap:7px}.subject{padding:10px;font-size:14px}.palette{grid-template-columns:repeat(5,1fr)}.metric{font-size:23px}.actions{position:sticky;bottom:0;background:#f5f7fc;padding:9px 0;z-index:3}.actions button{font-size:14px;padding:9px}.option{min-height:56px}h2{font-size:19px}}
-</style></head><body><header><span class="brand">◈ CUET Forge</span><small>PCM / Practice studio</small></header><main><div id="app"></div><footer>Independent practice · AI-generated questions may contain errors · Question history is saved on the server.</footer></main><script src="data.js"></script><script>
-const app=document.querySelector('#app'),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),shuffle=a=>a.map(x=>[Math.random(),x]).sort((x,y)=>x[0]-y[0]).map(x=>x[1]),fmt=n=>String(+n.toFixed(6));let subject='Physics',chapter=Object.keys(BANK.Physics)[0],level='Medium',qs=[],answers={},marked=new Set(),idx=0,deadline,timer,filter='All',reviewIndex=0,history={};try{history=JSON.parse(localStorage.getItem('forgeV2')||'{}')}catch{}const save=()=>{try{localStorage.setItem('forgeV2',JSON.stringify(history))}catch{}};function home(){clearInterval(timer);app.innerHTML=`<section class="hero"><span class="tag">Your preparation workspace</span><h1>Practice with purpose.</h1><p>Choose a subject and chapter. Build accuracy one test at a time.</p></section><div class="panel"><span class="tag">01 / Subject</span><h2>What are you studying?</h2><div class="grid">${Object.keys(BANK).map((s,i)=>`<button class="subject ${s===subject?'active':''}" onclick="choose('${s}')"><b>${['⚡','◉','∑'][i]} ${s}</b><small>${Object.keys(BANK[s]).length} chapters</small></button>`).join('')}</div><h2>02 / Chapter</h2><select aria-label="Chapter" onchange="chapter=this.value">${['Full subject',...Object.keys(BANK[subject])].map(c=>`<option ${c===chapter?'selected':''}>${esc(c)}</option>`).join('')}</select><h2>03 / Difficulty</h2><div class="grid">${['Easy','Medium','Difficult'].map(l=>`<button class="${l===level?'active':''}" onclick="level='${l}';home()">${l}</button>`).join('')}</div><p>20 questions · 24 minutes · +5 / −1</p><div class="progress"><i style="width:35%"></i></div><p>7 theory · 10 numerical · 3 mixed</p><button class="primary wide" onclick="start()">Start practice test →</button></div><div class="panel"><b>Fresh question policy</b><p>Questions are generated on demand and checked against saved question and pattern history. If a fresh set cannot be validated, the test will not start.</p></div>`}function choose(s){subject=s;chapter=Object.keys(BANK[s])[0];home()}
-async function start(){app.innerHTML='<div class="panel"><h2>Preparing a fresh test…</h2><p>Generating and checking 20 questions against your saved history. This may take a minute.</p></div>';try{const res=await fetch('/.netlify/functions/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({subject,chapter,level})});const data=await res.json();if(!res.ok){throw Error(data.error||'Generation failed')}qs=shuffle(data.questions.map(q=>({...q,opts:shuffle(q.opts)})));answers={};marked=new Set();idx=0;deadline=Date.now()+1440000;render();timer=setInterval(tick,500)}catch(e){home();const msg=document.createElement('p');msg.setAttribute('role','alert');msg.textContent=e.message;app.prepend(msg)}}
-function diagram(q){if(!q.graph)return "";const g=q.graph;return `<figure><svg viewBox="0 0 320 220" role="img" aria-label="${esc(g.title)}"><path d="M40 15 V180 H305" fill="none" stroke="currentColor"/><polyline points="${g.points.map(([x,y])=>`${40+x*260},${180-y*160}`).join(" ")}" fill="none" stroke="#4338ca" stroke-width="2"/><text x="160" y="210" text-anchor="middle" font-size="12">${esc(g.xLabel)}</text><text x="45" y="12" font-size="12">${esc(g.yLabel)}</text></svg><figcaption>${esc(g.title)} (schematic, not to scale)</figcaption></figure>`}function tick(){let t=Math.max(0,Math.ceil((deadline-Date.now())/1000)),el=document.querySelector('#clock');if(el)el.textContent=Math.floor(t/60)+':'+String(t%60).padStart(2,'0');if(!t&&el)finish()}function render(){let q=qs[idx];app.innerHTML=`<div class="row"><small>${esc(subject)} · ${esc(level)}</small><span id="clock"></span></div><p>${Object.keys(answers).length}/20 answered</p><div class="progress"><i style="width:${Object.keys(answers).length*5}%"></i></div><details class="panel"><summary>Question navigator · ${idx+1}/20</summary><div class="palette">${qs.map((_,i)=>`<button class="${i===idx?'active':answers[i]!==undefined?'correct':''} ${marked.has(i)?'marked':''}" onclick="idx=${i};render()">${i+1}</button>`).join('')}</div></details><div class="panel"><span class="tag">Question ${idx+1} / 20 · ${q.type}</span><small style="display:block">${esc(q.c)}</small><h2>${esc(q.q)}</h2>${diagram(q)}${q.opts.map((o,i)=>`<button class="option ${answers[idx]===i?'active':''}" onclick="answers[idx]=${i};render()"><span class="letter">${String.fromCharCode(65+i)}</span>${esc(o)}</button>`).join('')}<div class="row"><button onclick="delete answers[idx];render()">Clear</button><button onclick="marked.has(idx)?marked.delete(idx):marked.add(idx);render()">${marked.has(idx)?'Unmark':'☆ Review later'}</button></div></div><div class="actions"><button ${idx===0?'disabled':''} onclick="idx--;render()">← Previous</button><button ${idx===19?'disabled':''} onclick="idx++;render()">Next →</button><button class="primary" onclick="if(confirm('Submit your test?'))finish()">Submit</button></div>`;tick()}function status(i){return answers[i]===undefined?'Skipped':qs[i].opts[answers[i]]===qs[i].correct?'Correct':'Wrong'}function finish(){clearInterval(timer);filter='All';reviewIndex=0;review()}function setFilter(f){filter=f;reviewIndex=qs.findIndex((_,i)=>f==='All'||status(i)===f);review()}function review(){let c=qs.filter((_,i)=>status(i)==='Correct').length,w=qs.filter((_,i)=>status(i)==='Wrong').length,s=20-c-w,q=qs[reviewIndex];app.innerHTML=`<span class="tag">Performance report</span><h1>Test complete.</h1><p>${esc(subject)} · ${esc(chapter)} · ${level}</p><div class="panel grid"><div><small>Score</small><span class="metric">${5*c-w}/100</span></div><div><small>Accuracy</small><span class="metric">${c+w?Math.round(100*c/(c+w)):0}%</span></div><div><small>Attempted</small><span class="metric">${c+w}/20</span></div></div><div class="panel"><h2>Review by result</h2><div class="grid">${[['Correct',c],['Wrong',w],['Skipped',s]].map(([f,n])=>`<button class="${filter===f?'active':''} ${f==='Correct'?'correct':f==='Wrong'?'wrong':'skip'}" onclick="setFilter('${f}')"><b>${n}</b><br>${f}</button>`).join('')}</div><p><button class="${filter==='All'?'active':''}" onclick="setFilter('All')">All questions</button></p><div class="palette">${qs.map((_,i)=>filter==='All'||status(i)===filter?`<button class="${status(i)==='Correct'?'correct':status(i)==='Wrong'?'wrong':'skip'}" style="${i===reviewIndex?'outline:2px solid #4338ca':''}" onclick="reviewIndex=${i};review()">${i+1}</button>`:'').join('')}</div></div>${q?`<div class="panel"><span class="tag">Question ${reviewIndex+1} · ${status(reviewIndex)}</span><h2>${esc(q.q)}</h2>${diagram(q)}${q.opts.map((o,i)=>`<div class="option ${o===q.correct?'correct':answers[reviewIndex]===i?'wrong':''}" style="padding:10px;border-radius:10px"><span class="letter">${String.fromCharCode(65+i)}</span>${esc(o)} ${o===q.correct?'✓':answers[reviewIndex]===i?'(Your answer)':''}</div>`).join('')}<p>Your answer: ${esc(q.opts[answers[reviewIndex]]??'Skipped')}</p><h2>Step-by-step solution</h2>${q.steps.map((s,i)=>`<div class="step"><b>Step ${i+1}</b>${esc(s)}</div>`).join('')}<h2>Final answer: ${esc(q.correct)}</h2></div>`:'<div class="panel">No questions in this category.</div>'}<button class="primary wide" onclick="home()">Start another test</button>`}home();</script></body></html>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CUET Forge — Practice Studio</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #f5f7fc;
+  color: #17233b;
+  font: 16px/1.55 system-ui, sans-serif;
+}
+
+header {
+  background: white;
+  border-bottom: 1px solid #e2e7f0;
+  padding: 15px 5%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+
+.brand {
+  font-weight: 850;
+  color: #3730a3;
+  letter-spacing: -.5px;
+}
+
+main {
+  max-width: 1000px;
+  margin: auto;
+  padding: 24px;
+}
+
+h1 {
+  font-size: clamp(28px, 5vw, 44px);
+  line-height: 1.15;
+  letter-spacing: -1.5px;
+  margin: 12px 0;
+}
+
+h2 {
+  font-size: 21px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+p, small {
+  color: #64748b;
+}
+
+button, select {
+  font: inherit;
+  color: inherit;
+  border: 1px solid #dce2ee;
+  background: white;
+  border-radius: 12px;
+  padding: 12px;
+  min-height: 46px;
+  cursor: pointer;
+}
+
+button.active {
+  background: #eef2ff;
+  border-color: #6366f1;
+  color: #3730a3;
+  font-weight: 700;
+}
+
+button.primary {
+  background: #4338ca;
+  color: white;
+  border-color: #4338ca;
+  font-weight: 750;
+}
+
+button:disabled {
+  opacity: .4;
+  cursor: default;
+}
+
+.panel {
+  background: white;
+  border: 1px solid #e2e7f0;
+  border-radius: 20px;
+  padding: 22px;
+  margin: 16px 0;
+  box-shadow: 0 5px 18px #23366a08;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: 10px;
+}
+
+.row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.wide, select {
+  width: 100%;
+}
+
+.subject {
+  text-align: left;
+  min-height: 85px;
+}
+
+.subject b {
+  display: block;
+}
+
+.tag {
+  font-size: 12px;
+  font-weight: 750;
+  color: #4338ca;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.hero {
+  background: linear-gradient(120deg,#eef2ff,#fff);
+  border: 1px solid #dfe5ff;
+  padding: 25px;
+  border-radius: 22px;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  margin: 9px 0;
+  overflow-wrap: anywhere;
+}
+
+.letter {
+  border: 1px solid #dce2ee;
+  border-radius: 8px;
+  padding: 5px 10px;
+  flex-shrink: 0;
+}
+
+.palette {
+  display: grid;
+  grid-template-columns: repeat(10,1fr);
+  gap: 6px;
+}
+
+.palette button {
+  padding: 5px;
+  min-width: 0;
+}
+
+.correct {
+  background: #e9f8ef !important;
+  color: #166534 !important;
+  border-color: #86d6a3 !important;
+}
+
+.wrong {
+  background: #fff0f0 !important;
+  color: #b91c1c !important;
+  border-color: #f4a5a5 !important;
+}
+
+.skip {
+  background: #f1f5f9 !important;
+  color: #475569 !important;
+}
+
+.marked {
+  border: 2px dashed #b7791f !important;
+}
+
+.metric {
+  font-size: 28px;
+  font-weight: 800;
+  display: block;
+}
+
+.progress {
+  height: 8px;
+  background: #e2e8f0;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.progress i {
+  display: block;
+  background: #6366f1;
+  height: 100%;
+  transition: width .35s ease;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.actions button {
+  flex: 1;
+}
+
+.step {
+  padding: 12px 0;
+  border-bottom: 1px solid #e2e8f0;
+  overflow-wrap: anywhere;
+}
+
+.step b {
+  display: block;
+  color: #4338ca;
+}
+
+footer {
+  font-size: 12px;
+  color: #64748b;
+  margin: 25px 0;
+}
+
+#clock {
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  color: #4338ca;
+}
+
+svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.loader {
+  height: 38px;
+  width: 38px;
+  border: 4px solid #e0e7ff;
+  border-top-color: #4338ca;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  margin: 18px auto;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.generation {
+  text-align: center;
+}
+
+.error {
+  background: #fff1f2;
+  color: #b91c1c;
+  border: 1px solid #fecdd3;
+  padding: 14px;
+  border-radius: 12px;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+
+@media(max-width:600px) {
+  main {
+    padding: 14px;
+  }
+
+  header {
+    padding: 12px 14px;
+  }
+
+  .panel {
+    padding: 15px;
+    border-radius: 16px;
+  }
+
+  .hero {
+    padding: 18px;
+  }
+
+  .grid {
+    gap: 7px;
+  }
+
+  .subject {
+    padding: 10px;
+    font-size: 14px;
+  }
+
+  .palette {
+    grid-template-columns: repeat(5,1fr);
+  }
+
+  .metric {
+    font-size: 23px;
+  }
+
+  .actions {
+    position: sticky;
+    bottom: 0;
+    background: #f5f7fc;
+    padding: 9px 0;
+    z-index: 3;
+  }
+
+  .actions button {
+    font-size: 14px;
+    padding: 9px;
+  }
+
+  .option {
+    min-height: 56px;
+  }
+
+  h2 {
+    font-size: 19px;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <span class="brand">◈ CUET Forge</span>
+  <small>PCM / Practice Studio</small>
+</header>
+
+<main>
+  <div id="app"></div>
+
+  <footer>
+    Independent practice · AI-generated questions may
+    contain errors · Question history is saved on the server.
+  </footer>
+</main>
+
+<script src="data.js"></script>
+
+<script>
+
+const app = document.querySelector("#app");
+
+const esc = s => String(s ?? "").replace(
+  /[&<>"']/g,
+  c => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  }[c])
+);
+
+function shuffle(arr) {
+  const a = [...arr];
+
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+
+  return a;
+}
+
+const delay = ms =>
+  new Promise(resolve => setTimeout(resolve, ms));
+
+const bankAvailable =
+  typeof BANK !== "undefined" &&
+  BANK.Physics &&
+  BANK.Chemistry &&
+  BANK.Mathematics;
+
+let subject = "Physics";
+
+let chapter = bankAvailable
+  ? Object.keys(BANK.Physics)[0]
+  : "";
+
+let level = "Medium";
+
+let qs = [];
+let answers = {};
+let marked = new Set();
+let idx = 0;
+let deadline = 0;
+let timer;
+let filter = "All";
+let reviewIndex = 0;
+let generating = false;
+let preparation = null;
+let generationController = null;
+
+const targets = {
+  Theory: 7,
+  Numerical: 10,
+  Mixed: 3
+};
+
+function home() {
+  clearInterval(timer);
+
+  if (!bankAvailable) {
+    app.innerHTML = `
+      <div class="panel">
+        <h2>Chapter data could not load</h2>
+        <p>Please check that data.js is present
+        inside the public folder.</p>
+      </div>
+    `;
+    return;
+  }
+
+  app.innerHTML = `
+    <section class="hero">
+      <span class="tag">
+        Your preparation workspace
+      </span>
+
+      <h1>Practice with purpose.</h1>
+
+      <p>
+        Choose a subject and chapter.
+        Build accuracy one test at a time.
+      </p>
+    </section>
+
+    <div class="panel">
+
+      <span class="tag">01 / Subject</span>
+
+      <h2>What are you studying?</h2>
+
+      <div class="grid">
+
+        ${Object.keys(BANK).map((s,i) => `
+          <button
+            class="subject ${s === subject ? "active" : ""}"
+            onclick="choose('${s}')">
+
+            <b>${["⚡","◉","∑"][i] || ""} ${esc(s)}</b>
+
+            <small>
+              ${Object.keys(BANK[s]).length} chapters
+            </small>
+
+          </button>
+        `).join("")}
+
+      </div>
+
+      <h2>02 / Chapter</h2>
+
+      <select
+        aria-label="Chapter"
+        onchange="chapter=this.value">
+
+        ${["Full subject", ...Object.keys(BANK[subject])]
+          .map(c => `
+            <option ${c === chapter ? "selected" : ""}>
+              ${esc(c)}
+            </option>
+          `).join("")}
+
+      </select>
+
+      <h2>03 / Difficulty</h2>
+
+      <div class="grid">
+
+        ${["Easy","Medium","Difficult"].map(l => `
+          <button
+            class="${l === level ? "active" : ""}"
+            onclick="level='${l}';home()">
+
+            ${l}
+
+          </button>
+        `).join("")}
+
+      </div>
+
+      <p>20 questions · 24 minutes · +5 / −1</p>
+
+      <div class="progress">
+        <i style="width:35%"></i>
+      </div>
+
+      <p>7 theory · 10 numerical · 3 mixed</p>
+
+      <button
+        class="primary wide"
+        onclick="start()">
+
+        Start practice test →
+
+      </button>
+
+    </div>
+
+    ${preparation && preparation.questions.length ? `
+      <div class="panel">
+
+        <b>Unfinished test preparation</b>
+
+        <p>
+          ${preparation.questions.length}/20 questions ready
+        </p>
+
+        <p>
+          ${esc(preparation.subject)} ·
+          ${esc(preparation.chapter)} ·
+          ${esc(preparation.level)}
+        </p>
+
+        <button
+          class="primary wide"
+          onclick="resumePreparation()">
+
+          Resume preparation
+
+        </button>
+
+        <button
+          class="wide"
+          style="margin-top:8px"
+          onclick="discardPreparation()">
+
+          Discard unfinished test
+
+        </button>
+
+      </div>
+    ` : ""}
+
+    <div class="panel">
+
+      <b>Fresh question policy</b>
+
+      <p>
+        Questions are generated in small batches
+        and checked against saved question history.
+        Your test starts after all 20 questions
+        have been validated.
+      </p>
+
+    </div>
+  `;
+}
+
+function choose(s) {
+  subject = s;
+  chapter = Object.keys(BANK[s])[0];
+  home();
+}
+
+function savePreparation() {
+  try {
+    localStorage.setItem(
+      "forgePendingV4",
+      JSON.stringify(preparation)
+    );
+  } catch {}
+}
+
+function clearPreparation() {
+  preparation = null;
+
+  try {
+    localStorage.removeItem("forgePendingV4");
+  } catch {}
+}
+
+function discardPreparation() {
+  if (confirm("Discard unfinished preparation?")) {
+    clearPreparation();
+    home();
+  }
+}
+
+function validQuestion(q, type) {
+  return q &&
+    typeof q.q === "string" &&
+    q.q.trim().length >= 12 &&
+    q.type === type &&
+    typeof q.c === "string" &&
+    Array.isArray(q.opts) &&
+    q.opts.length === 4 &&
+    q.opts.every(o => typeof o === "string" && o.trim()) &&
+    new Set(q.opts).size === 4 &&
+    q.opts.includes(q.correct) &&
+    Array.isArray(q.steps) &&
+    q.steps.length >= 3 &&
+    q.steps.every(s => typeof s === "string");
+}
+
+function validSavedPreparation(p) {
+  if (!p || !bankAvailable) return false;
+
+  if (!Object.hasOwn(BANK, p.subject)) {
+    return false;
+  }
+
+  if (
+    p.chapter !== "Full subject" &&
+    !Object.hasOwn(BANK[p.subject], p.chapter)
+  ) return false;
+
+  if (
+    !["Easy","Medium","Difficult"].includes(p.level)
+  ) return false;
+
+  if (
+    !Array.isArray(p.questions) ||
+    p.questions.length > 20
+  ) return false;
+
+  for (const q of p.questions) {
+    if (
+      !Object.hasOwn(targets, q.type) ||
+      !validQuestion(q, q.type)
+    ) return false;
+  }
+
+  for (const type of Object.keys(targets)) {
+    if (
+      p.questions.filter(q => q.type === type).length >
+      targets[type]
+    ) return false;
+  }
+
+  return true;
+}
+
+try {
+  const old = JSON.parse(
+    localStorage.getItem("forgePendingV4") || "null"
+  );
+
+  if (validSavedPreparation(old)) {
+    preparation = old;
+  }
+} catch {}
+
+function countType(type) {
+  return preparation.questions.filter(
+    q => q.type === type
+  ).length;
+}
+
+function progress(message) {
+
+  const n = preparation.questions.length;
+
+  app.innerHTML = `
+    <div class="panel generation">
+
+      <span class="tag">AI Question Engine</span>
+
+      <div class="loader"></div>
+
+      <h2>Preparing your test</h2>
+
+      <h1>${n}/20</h1>
+
+      <div class="progress">
+        <i style="width:${n * 5}%"></i>
+      </div>
+
+      <p>${esc(message)}</p>
+
+      <small>
+        Your completed questions are saved
+        on this device during preparation.
+      </small>
+
+    </div>
+
+    <div class="panel">
+
+      ${Object.keys(targets).map(type => `
+        <div class="row">
+          <b>${type}</b>
+
+          <span>
+            ${countType(type)}/${targets[type]}
+          </span>
+        </div>
+
+        <div class="progress"
+             style="margin:8px 0 18px">
+
+          <i style="width:${
+            countType(type) / targets[type] * 100
+          }%"></i>
+
+        </div>
+      `).join("")}
+
+      <button
+        class="wide"
+        onclick="cancelPreparation()">
+
+        Pause preparation
+
+      </button>
+
+    </div>
+  `;
+}
+
+function cancelPreparation() {
+  if (generationController) {
+    generationController.abort();
+  }
+}
+
+function showFailure(message) {
+  const n = preparation?.questions.length || 0;
+
+  app.innerHTML = `
+    <div class="panel">
+
+      <span class="tag">Preparation interrupted</span>
+
+      <h2>${n}/20 questions ready</h2>
+
+      <div class="progress">
+        <i style="width:${n * 5}%"></i>
+      </div>
+
+      <div class="error">
+        ${esc(message)}
+      </div>
+
+      <p>
+        You do not need to generate completed
+        questions again. Resume to request
+        only the remaining questions.
+      </p>
+
+      <button
+        class="primary wide"
+        onclick="resumePreparation()">
+
+        Resume preparation →
+
+      </button>
+
+      <button
+        class="wide"
+        style="margin-top:10px"
+        onclick="home()">
+
+        Back to home
+
+      </button>
+
+    </div>
+  `;
+}
+
+async function requestBatch(type, count, signal) {
+
+  const controller = new AbortController();
+
+  const cancel = () => controller.abort();
+
+  signal.addEventListener("abort", cancel, {once:true});
+
+  if (signal.aborted) controller.abort();
+
+  const timeout = setTimeout(
+    () => controller.abort(),
+    35000
+  );
+
+  try {
+
+    const response = await fetch(
+      "/.netlify/functions/generate",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          subject: preparation.subject,
+          chapter: preparation.chapter,
+          level: preparation.level,
+          type,
+          count
+        }),
+        signal: controller.signal,
+        cache: "no-store"
+      }
+    );
+
+    const raw = await response.text();
+
+    let data;
+
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      throw Error(
+        "Server returned HTTP " + response.status +
+        " without a valid JSON response."
+      );
+    }
+
+    if (!response.ok) {
+      throw Error(
+        data.error || "HTTP " + response.status
+      );
+    }
+
+    if (
+      !Array.isArray(data.questions) ||
+      !data.questions.length ||
+      data.questions.length > count
+    ) {
+      throw Error("Invalid question batch received.");
+    }
+
+    if (
+      !data.questions.every(q => validQuestion(q,type))
+    ) {
+      throw Error(
+        "The server returned invalid question data."
+      );
+    }
+
+    return data.questions;
+
+  } finally {
+
+    clearTimeout(timeout);
+
+    signal.removeEventListener("abort", cancel);
+
+  }
+}
+
+function questionKey(q) {
+  return q.q
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function start() {
+
+  if (generating) return;
+
+  if (
+    preparation &&
+    preparation.subject === subject &&
+    preparation.chapter === chapter &&
+    preparation.level === level
+  ) {
+    return resumePreparation();
+  }
+
+  if (
+    preparation &&
+    preparation.questions.length &&
+    !confirm(
+      "Start a different test and discard unfinished preparation?"
+    )
+  ) return;
+
+  preparation = {
+    subject,
+    chapter,
+    level,
+    questions: []
+  };
+
+  savePreparation();
+
+  return resumePreparation();
+}
+
+async function resumePreparation() {
+
+  if (generating || !preparation) return;
+
+  generating = true;
+
+  generationController = new AbortController();
+
+  const signal = generationController.signal;
+
+  subject = preparation.subject;
+  chapter = preparation.chapter;
+  level = preparation.level;
+
+  try {
+
+    progress("Connecting to the question engine");
+
+    for (const type of Object.keys(targets)) {
+
+      let failures = 0;
+
+      while (countType(type) < targets[type]) {
+
+        if (signal.aborted) {
+          throw Error("Preparation paused.");
+        }
+
+        const remaining =
+          targets[type] - countType(type);
+
+        let count = Math.min(
+          remaining,
+          type === "Theory" ? 4 : 5
+        );
+
+        if (type === "Mixed") {
+          count = Math.min(remaining,3);
+        }
+
+        if (failures > 0) {
+          count = Math.max(
+            1,
+            Math.floor(count / 2)
+          );
+        }
+
+        progress(
+          "Generating " + count + " " +
+          type.toLowerCase() + " questions"
+        );
+
+        try {
+
+          const batch = await requestBatch(
+            type,
+            count,
+            signal
+          );
+
+          const seen = new Set(
+            preparation.questions.map(questionKey)
+          );
+
+          const fresh = [];
+
+          for (const q of batch) {
+
+            const key = questionKey(q);
+
+            if (!seen.has(key)) {
+              fresh.push(q);
+              seen.add(key);
+            }
+
+          }
+
+          if (!fresh.length) {
+            throw Error(
+              "Repeated question batch received."
+            );
+          }
+
+          preparation.questions.push(...fresh);
+
+          savePreparation();
+
+          failures = 0;
+
+          progress(
+            preparation.questions.length +
+            " questions successfully validated"
+          );
+
+        } catch (err) {
+
+          if (signal.aborted) {
+            throw Error("Preparation paused.");
+          }
+
+          failures++;
+
+          const message = err.message || "Request failed";
+
+          if (
+            /configuration|environment variable|firebase service account|invalid test configuration|invalid chapter selection|HTTP 401|HTTP 403/i.test(message)
+          ) {
+            throw Error(message);
+          }
+
+          if (failures >= 3) {
+            throw Error(message);
+          }
+
+          progress(
+            "Recovering automatically. " +
+            preparation.questions.length +
+            " questions saved. Retrying a smaller batch."
+          );
+
+          await delay(1500 * failures);
+
+        }
+      }
+    }
+
+    if (preparation.questions.length !== 20) {
+      throw Error("Incomplete test.");
+    }
+
+    for (const type of Object.keys(targets)) {
+
+      if (countType(type) !== targets[type]) {
+        throw Error("Incorrect question distribution.");
+      }
+
+    }
+
+    qs = shuffle(
+      preparation.questions.map(q => ({
+        ...q,
+        opts: shuffle(q.opts)
+      }))
+    );
+
+    answers = {};
+    marked = new Set();
+    idx = 0;
+
+    deadline = Date.now() + 1440000;
+
+    render();
+
+    clearInterval(timer);
+
+    timer = setInterval(tick,500);
+
+    clearPreparation();
+
+  } catch (err) {
+
+    showFailure(err.message || "Generation failed.");
+
+  } finally {
+
+    generating = false;
+
+    generationController = null;
+
+  }
+}
+
+function diagram(q) {
+
+  const g = q.graph;
+
+  if (
+    !g ||
+    !Array.isArray(g.points) ||
+    g.points.length < 2
+  ) return "";
+
+  const points = g.points
+    .filter(p =>
+      Array.isArray(p) &&
+      p.length === 2 &&
+      p.every(n =>
+        typeof n === "number" &&
+        Number.isFinite(n)
+      )
+    )
+    .map(([x,y]) =>
+      `${40+x*260},${180-y*160}`
+    ).join(" ");
+
+  if (!points) return "";
+
+  return `
+    <figure>
+
+      <svg
+        viewBox="0 0 320 220"
+        role="img"
+        aria-label="${esc(g.title)}">
+
+        <path
+          d="M40 15 V180 H305"
+          fill="none"
+          stroke="currentColor"/>
+
+        <polyline
+          points="${points}"
+          fill="none"
+          stroke="#4338ca"
+          stroke-width="2"/>
+
+        <text
+          x="160"
+          y="210"
+          text-anchor="middle"
+          font-size="12">
+
+          ${esc(g.xLabel)}
+
+        </text>
+
+        <text
+          x="45"
+          y="12"
+          font-size="12">
+
+          ${esc(g.yLabel)}
+
+        </text>
+
+      </svg>
+
+      <figcaption>
+        ${esc(g.title)} (schematic, not to scale)
+      </figcaption>
+
+    </figure>
+  `;
+}
+
+function tick() {
+
+  const t = Math.max(
+    0,
+    Math.ceil((deadline - Date.now()) / 1000)
+  );
+
+  const el = document.querySelector("#clock");
+
+  if (el) {
+
+    el.textContent =
+      Math.floor(t / 60) +
+      ":" +
+      String(t % 60).padStart(2,"0");
+
+    if (!t) finish();
+
+  }
+}
+
+function render() {
+
+  const q = qs[idx];
+
+  if (!q) return;
+
+  app.innerHTML = `
+
+    <div class="row">

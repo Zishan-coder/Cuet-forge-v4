@@ -1165,4 +1165,59 @@ function tick() {
     el.textContent =
       Math.floor(t / 60) +
       ":" +
-      String(t % 60).padStart(2,"
+      String(t % 60).padStart(2,"0");
+
+    if (!t) finish();
+
+  }
+}
+
+function render() {
+
+  const q = qs[idx];
+
+  if (!q) return;
+
+  app.innerHTML = `
+
+    <div class="row">
+
+      <small>${esc(subject)} · ${esc(level)}</small>
+      <span id="clock"></span>
+    </div>
+    <p>${Object.keys(answers).length}/20 answered</p>
+    <div class="progress"><i style="width:${Object.keys(answers).length*5}%"></i></div>
+    <details class="panel"><summary>Question navigator · ${idx+1}/20</summary>
+      <div class="palette">${qs.map((_,i)=>`<button class="${i===idx?'active':answers[i]!==undefined?'answered':''} ${marked.has(i)?'marked':''}" onclick="idx=${i};render()">${i+1}</button>`).join('')}</div>
+    </details>
+    <div class="panel">
+      <span class="tag">Question ${idx+1}/20 · ${esc(q.type)}</span>
+      <small style="display:block">${esc(q.c)}</small>
+      <h2>${esc(q.q)}</h2>${diagram(q)}
+      ${q.opts.map((o,i)=>`<button class="option ${answers[idx]===i?'active':''}" onclick="answers[idx]=${i};render()"><span class="letter">${String.fromCharCode(65+i)}</span>${esc(o)}</button>`).join('')}
+      <div class="row"><button onclick="delete answers[idx];render()">Clear</button><button onclick="marked.has(idx)?marked.delete(idx):marked.add(idx);render()">${marked.has(idx)?'Unmark':'☆ Review later'}</button></div>
+    </div>
+    <div class="actions"><button ${idx===0?'disabled':''} onclick="idx--;render()">← Previous</button><button ${idx===qs.length-1?'disabled':''} onclick="idx++;render()">Next →</button><button class="primary" onclick="if(confirm('Submit your test?'))finish()">Submit</button></div>`;
+  tick();
+}
+function status(i){
+  if(answers[i]===undefined)return 'Skipped';
+  return qs[i].opts[answers[i]]===qs[i].correct?'Correct':'Wrong';
+}
+function finish(){clearInterval(timer);filter='All';reviewIndex=0;review();}
+function setFilter(f){filter=f;reviewIndex=qs.findIndex((_,i)=>f==='All'||status(i)===f);review();}
+function review(){
+  const c=qs.filter((_,i)=>status(i)==='Correct').length;
+  const w=qs.filter((_,i)=>status(i)==='Wrong').length;
+  const s=qs.length-c-w;
+  const q=qs[reviewIndex];
+  app.innerHTML=`<span class="tag">Performance report</span><h1>Test complete.</h1><p>${esc(subject)} · ${esc(chapter)} · ${esc(level)}</p>
+    <div class="panel grid"><div><small>Score</small><span class="metric">${5*c-w}/100</span></div><div><small>Accuracy</small><span class="metric">${c+w?Math.round(100*c/(c+w)):0}%</span></div><div><small>Attempted</small><span class="metric">${c+w}/20</span></div></div>
+    <div class="panel"><h2>Review by result</h2><div class="grid">${[['Correct',c],['Wrong',w],['Skipped',s]].map(([f,n])=>`<button class="${f==='Correct'?'correct':f==='Wrong'?'wrong':'skip'}" onclick="setFilter('${f}')"><b>${n}</b><br>${f}</button>`).join('')}</div><p><button onclick="setFilter('All')">All questions</button></p><div class="palette">${qs.map((_,i)=>filter==='All'||status(i)===filter?`<button class="${status(i)==='Correct'?'correct':status(i)==='Wrong'?'wrong':'skip'}" style="${i===reviewIndex?'outline:2px solid #4338ca':''}" onclick="reviewIndex=${i};review()">${i+1}</button>`:'').join('')}</div></div>
+    ${q?`<div class="panel"><span class="tag">Question ${reviewIndex+1} · ${status(reviewIndex)}</span><h2>${esc(q.q)}</h2>${diagram(q)}${q.opts.map((o,i)=>`<div class="option ${o===q.correct?'correct':answers[reviewIndex]===i?'wrong':''}" style="padding:10px;border-radius:10px"><span class="letter">${String.fromCharCode(65+i)}</span>${esc(o)} ${o===q.correct?'✓':answers[reviewIndex]===i?'(Your answer)':''}</div>`).join('')}<p>Your answer: ${esc(q.opts[answers[reviewIndex]]??'Skipped')}</p><h2>Step-by-step solution</h2>${q.steps.map((step,i)=>`<div class="step"><b>Step ${i+1}</b>${esc(step)}</div>`).join('')}<h2>Final answer: ${esc(q.correct)}</h2></div>`:'<div class="panel">No questions in this category.</div>'}
+    <button class="primary wide" onclick="home()">Start another test</button>`;
+}
+home();
+</script>
+</body>
+</html>

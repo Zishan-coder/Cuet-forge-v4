@@ -1165,19 +1165,4 @@ function tick() {
     el.textContent =
       Math.floor(t / 60) +
       ":" +
-      String(t % 60).padStart(2,"0");
-
-    if (!t) finish();
-
-  }
-}
-
-function render() {
-
-  const q = qs[idx];
-
-  if (!q) return;
-
-  app.innerHTML = `
-
-    <div class="row">
+      String(t % 60).padStart(2,"

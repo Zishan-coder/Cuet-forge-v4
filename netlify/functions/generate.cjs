@@ -12,13 +12,17 @@ const {
 
 const chapters = require("../../chapters.json");
 
+const VERSION = "forge-batch-20261216-r1";
+const optionKey = s => String(s ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
+
 const TYPES = ["Theory", "Numerical", "Mixed"];
 
 const reply = (statusCode, data) => ({
   statusCode,
   headers: {
     "Content-Type": "application/json",
-    "Cache-Control": "no-store"
+    "Cache-Control": "no-store",
+    "X-Forge-Version": VERSION
   },
   body: JSON.stringify(data)
 });
@@ -217,7 +221,7 @@ function normalize(q, allowed, type) {
   if (
     opts.length !== 4 ||
     opts.some(v => !v) ||
-    new Set(opts.map(canonical)).size !== 4
+    new Set(opts.map(optionKey)).size !== 4
   ) {
     throw Error("Invalid options");
   }
@@ -256,7 +260,7 @@ function normalize(q, allowed, type) {
 
   if (!opts.includes(correct)) {
     correct = opts.find(
-      o => canonical(o) === canonical(correct)
+      o => optionKey(o) === optionKey(correct)
     );
   }
 
@@ -623,6 +627,10 @@ Generate exactly ${need} questions.
 exports.handler = async event => {
   const deadline = Date.now() + 25000;
 
+  if (event.httpMethod === "GET") {
+    return reply(200, { version: VERSION, mode: "batch", maxQuestions: 5 });
+  }
+
   if (event.httpMethod !== "POST") {
     return reply(405, {
       error: "POST required"
@@ -716,7 +724,7 @@ exports.handler = async event => {
 
   } catch (err) {
     console.error(
-      "Generation failure:",
+      VERSION + " Generation failure:",
       err.message
     );
 

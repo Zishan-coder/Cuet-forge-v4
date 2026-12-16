@@ -338,6 +338,7 @@ svg {
     font-size: 19px;
   }
 }
+.solution-lines{line-height:1.8;overflow-wrap:anywhere}.solution-lines>div{white-space:pre-wrap;margin:0 0 10px;padding:0}
 </style>
 </head>
 
@@ -413,6 +414,57 @@ let reviewIndex = 0;
 let generating = false;
 let preparation = null;
 let generationController = null;
+let activeTest = false;
+let paused = false;
+let remainingMs = 1440000;
+let storageOK = true;
+let lastSaved = 0;
+const SESSION_KEY = "forgeActiveV41";
+function saveTest() {
+  if (!activeTest) return;
+  try {
+    localStorage.setItem(SESSION_KEY, JSON.stringify({subject,chapter,level,questions:qs,answers,marked:[...marked],idx,remainingMs:paused?remainingMs:Math.max(0,deadline-Date.now())}));
+    storageOK = true;
+  } catch { storageOK = false; }
+  lastSaved = Date.now();
+}
+function clearTest() {
+  try { localStorage.removeItem(SESSION_KEY); } catch {}
+  activeTest = false;
+  paused = false;
+  clearInterval(timer);
+}
+function restoreTest() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SESSION_KEY)||"null");
+    if (!validSavedPreparation(saved) || saved.questions.length!==20 || !Number.isFinite(saved.remainingMs)) return;
+    subject=saved.subject; chapter=saved.chapter; level=saved.level; qs=saved.questions;
+    answers={};
+    for (const [k,v] of Object.entries(saved.answers||{})) if (/^\d+$/.test(k)&&Number(k)<20&&Number.isInteger(v)&&v>=0&&v<4) answers[k]=v;
+    marked=new Set((Array.isArray(saved.marked)?saved.marked:[]).filter(i=>Number.isInteger(i)&&i>=0&&i<20));
+    idx=Number.isInteger(saved.idx)&&saved.idx>=0&&saved.idx<20?saved.idx:0;
+    remainingMs=Math.max(0,Math.min(1440000,saved.remainingMs));
+    activeTest=true; paused=true;
+  } catch {}
+}
+function pauseTest() {
+  if (!activeTest||paused) return;
+  remainingMs=Math.max(0,deadline-Date.now());
+  paused=true; clearInterval(timer); saveTest();
+  showPaused();
+}
+function showPaused() {
+  const seconds=Math.ceil(remainingMs/1000);
+  app.innerHTML=`<div class="panel"><span class="tag">Test paused</span><h1>Continue your test</h1><p>${esc(subject)} · ${esc(chapter)} · ${esc(level)}</p><p>${Object.keys(answers).length}/20 answered · ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')} remaining</p><button class="primary wide" onclick="resumeTest()">Resume test →</button><p>${storageOK?'Progress saved on this device.':'Storage unavailable — keep this tab open.'}</p><button class="wide" onclick="if(confirm('Discard this test and its answers?')){clearTest();home()}">Discard test</button></div>`;
+}
+function resumeTest() {
+  if (!activeTest||!paused) return;
+  paused=false; deadline=Date.now()+remainingMs;
+  render(); clearInterval(timer);
+  if(activeTest) timer=setInterval(tick,500);
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseTest()});
+window.addEventListener('pagehide',()=>{if(activeTest&&!paused)pauseTest()});
 
 const targets = {
   Theory: 7,
@@ -422,6 +474,7 @@ const targets = {
 
 function home() {
   clearInterval(timer);
+  if (activeTest) { if (!paused) pauseTest(); else showPaused(); return; }
 
   if (!bankAvailable) {
     app.innerHTML = `
@@ -873,9 +926,19 @@ function questionKey(q) {
     .trim();
 }
 
+function similarQuestion(a,b) {
+  const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/\d+(?:\.\d+)?/g,'#').replace(/[^\p{L}#]+/gu,' ').trim();
+  const x=norm(a), y=norm(b);
+  if(!x||!y)return false;
+  if(x===y)return true;
+  const A=new Set(x.split(' ').filter(t=>t.length>2)), B=new Set(y.split(' ').filter(t=>t.length>2));
+  let common=0; for(const t of A)if(B.has(t))common++;
+  return common/Math.max(1,A.size+B.size-common)>=0.72;
+}
+
 async function start() {
 
-  if (generating) return;
+  if (generating || activeTest) return;
 
   if (
     preparation &&
@@ -924,113 +987,41 @@ async function resumePreparation() {
 
     progress("Connecting to the question engine");
 
-    for (const type of Object.keys(targets)) {
-
+    // At most three requests in flight, one per category.
+    // Wait for every worker before allowing a retry or changing preparation.
+    let fatal = null;
+    const workers = Object.keys(targets).map(async type => {
       let failures = 0;
-
-      while (countType(type) < targets[type]) {
-
-        if (signal.aborted) {
-          throw Error("Preparation paused.");
-        }
-
-        const remaining =
-          targets[type] - countType(type);
-
-        let count = Math.min(
-          remaining,
-          type === "Theory" ? 4 : 5
-        );
-
-        if (type === "Mixed") {
-          count = Math.min(remaining,3);
-        }
-
-        if (failures > 0) {
-          count = Math.max(
-            1,
-            Math.floor(count / 2)
-          );
-        }
-
-        progress(
-          "Generating " + count + " " +
-          type.toLowerCase() + " questions"
-        );
-
+      while (!fatal && !signal.aborted && countType(type)<targets[type]) {
+        const remaining=targets[type]-countType(type);
+        const cap=type==='Theory'?4:type==='Mixed'?3:5;
+        const count=Math.max(1,Math.min(remaining,failures?Math.floor(cap/2):cap));
         try {
-
-          const batch = await requestBatch(
-            type,
-            count,
-            signal
-          );
-
-          const seen = new Set(
-            preparation.questions.map(questionKey)
-          );
-
-          const fresh = [];
-
-          for (const q of batch) {
-
-            const key = questionKey(q);
-
-            if (!seen.has(key)) {
-              fresh.push(q);
-              seen.add(key);
-            }
-
+          const batch=await requestBatch(type,count,signal);
+          if(signal.aborted||fatal) return;
+          let added=0;
+          for(const q of batch) {
+            if(preparation.questions.some(old=>similarQuestion(old.q,q.q)||similarQuestion(old.pattern,q.pattern))) continue;
+            preparation.questions.push(q); added++;
           }
-
-          if (!fresh.length) {
-            throw Error(
-              "Repeated question batch received."
-            );
-          }
-
-          preparation.questions.push(...fresh);
-
-          savePreparation();
-
-          failures = 0;
-
-          progress(
-            preparation.questions.length +
-            " questions successfully validated"
-          );
-
-        } catch (err) {
-
-          if (signal.aborted) {
-            throw Error("Preparation paused.");
-          }
-
+          if(!added) throw Error('Repeated question batch received.');
+          savePreparation(); failures=0;
+          progress(preparation.questions.length+' questions validated · parallel generation');
+        } catch(err) {
+          if(signal.aborted||fatal) return;
           failures++;
-
-          const message = err.message || "Request failed";
-
-          if (
-            /configuration|environment variable|firebase service account|invalid test configuration|invalid chapter selection|HTTP 401|HTTP 403/i.test(message)
-          ) {
-            throw Error(message);
+          const message=err.message||'Request failed';
+          if(failures>=3||/configuration|environment variable|firebase service account|invalid chapter selection|HTTP 401|HTTP 403/i.test(message)) {
+            fatal=message; generationController.abort(); return;
           }
-
-          if (failures >= 3) {
-            throw Error(message);
-          }
-
-          progress(
-            "Recovering automatically. " +
-            preparation.questions.length +
-            " questions saved. Retrying a smaller batch."
-          );
-
-          await delay(1500 * failures);
-
+          progress('Retrying a smaller '+type.toLowerCase()+' batch · saved questions retained');
+          await delay(1500*failures);
         }
       }
-    }
+    });
+    await Promise.allSettled(workers);
+    if(fatal) throw Error(fatal);
+    if(signal.aborted) throw Error('Preparation paused.');
 
     if (preparation.questions.length !== 20) {
       throw Error("Incomplete test.");
@@ -1055,8 +1046,9 @@ async function resumePreparation() {
     marked = new Set();
     idx = 0;
 
-    deadline = Date.now() + 1440000;
-
+    remainingMs=1440000;
+    deadline = Date.now() + remainingMs;
+    activeTest=true; paused=false; saveTest();
     render();
 
     clearInterval(timer);
@@ -1064,6 +1056,7 @@ async function resumePreparation() {
     timer = setInterval(tick,500);
 
     clearPreparation();
+    if(document.hidden)pauseTest();
 
   } catch (err) {
 
@@ -1152,6 +1145,8 @@ function diagram(q) {
 }
 
 function tick() {
+  if(!activeTest||paused)return;
+  if(Date.now()-lastSaved>=2000)saveTest();
 
   const t = Math.max(
     0,
@@ -1176,16 +1171,17 @@ function render() {
 
   const q = qs[idx];
 
-  if (!q) return;
+  if (!q || !activeTest || paused) return;
+  saveTest();
 
   app.innerHTML = `
 
     <div class="row">
 
       <small>${esc(subject)} · ${esc(level)}</small>
-      <span id="clock"></span>
+      <span id="clock"></span><button onclick="pauseTest()">Ⅱ Pause</button>
     </div>
-    <p>${Object.keys(answers).length}/20 answered</p>
+    <p>${Object.keys(answers).length}/20 answered · ${storageOK?"Auto-save on":"Storage unavailable — keep tab open"}</p>
     <div class="progress"><i style="width:${Object.keys(answers).length*5}%"></i></div>
     <details class="panel"><summary>Question navigator · ${idx+1}/20</summary>
       <div class="palette">${qs.map((_,i)=>`<button class="${i===idx?'active':answers[i]!==undefined?'answered':''} ${marked.has(i)?'marked':''}" onclick="idx=${i};render()">${i+1}</button>`).join('')}</div>
@@ -1204,7 +1200,7 @@ function status(i){
   if(answers[i]===undefined)return 'Skipped';
   return qs[i].opts[answers[i]]===qs[i].correct?'Correct':'Wrong';
 }
-function finish(){clearInterval(timer);filter='All';reviewIndex=0;review();}
+function finish(){clearTest();filter='All';reviewIndex=0;review();}
 function setFilter(f){filter=f;reviewIndex=qs.findIndex((_,i)=>f==='All'||status(i)===f);review();}
 function review(){
   const c=qs.filter((_,i)=>status(i)==='Correct').length;
@@ -1214,10 +1210,11 @@ function review(){
   app.innerHTML=`<span class="tag">Performance report</span><h1>Test complete.</h1><p>${esc(subject)} · ${esc(chapter)} · ${esc(level)}</p>
     <div class="panel grid"><div><small>Score</small><span class="metric">${5*c-w}/100</span></div><div><small>Accuracy</small><span class="metric">${c+w?Math.round(100*c/(c+w)):0}%</span></div><div><small>Attempted</small><span class="metric">${c+w}/20</span></div></div>
     <div class="panel"><h2>Review by result</h2><div class="grid">${[['Correct',c],['Wrong',w],['Skipped',s]].map(([f,n])=>`<button class="${f==='Correct'?'correct':f==='Wrong'?'wrong':'skip'}" onclick="setFilter('${f}')"><b>${n}</b><br>${f}</button>`).join('')}</div><p><button onclick="setFilter('All')">All questions</button></p><div class="palette">${qs.map((_,i)=>filter==='All'||status(i)===filter?`<button class="${status(i)==='Correct'?'correct':status(i)==='Wrong'?'wrong':'skip'}" style="${i===reviewIndex?'outline:2px solid #4338ca':''}" onclick="reviewIndex=${i};review()">${i+1}</button>`:'').join('')}</div></div>
-    ${q?`<div class="panel"><span class="tag">Question ${reviewIndex+1} · ${status(reviewIndex)}</span><h2>${esc(q.q)}</h2>${diagram(q)}${q.opts.map((o,i)=>`<div class="option ${o===q.correct?'correct':answers[reviewIndex]===i?'wrong':''}" style="padding:10px;border-radius:10px"><span class="letter">${String.fromCharCode(65+i)}</span>${esc(o)} ${o===q.correct?'✓':answers[reviewIndex]===i?'(Your answer)':''}</div>`).join('')}<p>Your answer: ${esc(q.opts[answers[reviewIndex]]??'Skipped')}</p><h2>Step-by-step solution</h2>${q.steps.map((step,i)=>`<div class="step"><b>Step ${i+1}</b>${esc(step)}</div>`).join('')}<h2>Final answer: ${esc(q.correct)}</h2></div>`:'<div class="panel">No questions in this category.</div>'}
+    ${q?`<div class="panel"><span class="tag">Question ${reviewIndex+1} · ${status(reviewIndex)}</span><h2>${esc(q.q)}</h2>${diagram(q)}${q.opts.map((o,i)=>`<div class="option ${o===q.correct?'correct':answers[reviewIndex]===i?'wrong':''}" style="padding:10px;border-radius:10px"><span class="letter">${String.fromCharCode(65+i)}</span>${esc(o)} ${o===q.correct?'✓':answers[reviewIndex]===i?'(Your answer)':''}</div>`).join('')}<p>Your answer: ${esc(q.opts[answers[reviewIndex]]??'Skipped')}</p><h2>Solution</h2><div class="solution-lines">${q.steps.map(step=>`<div>${esc(step.replace(/^\s*(?:\*\*)?step\s+\d+\s*[:.\-–)]?\s*(?:\*\*)?\s*/i,''))}</div>`).join('')}</div><h2>Final answer: ${esc(q.correct)}</h2></div>`:'<div class="panel">No questions in this category.</div>'}
     <button class="primary wide" onclick="home()">Start another test</button>`;
 }
-home();
+restoreTest();
+if(activeTest)showPaused();else home();
 </script>
 </body>
 </html>

@@ -936,6 +936,24 @@ function similarQuestion(a,b) {
   return common/Math.max(1,A.size+B.size-common)>=0.72;
 }
 
+function duplicateQuestion(old, q) {
+  if (old.c && old.c !== q.c) return false;
+  if (similarQuestion(old.q, q.q)) return true;
+  const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/\d+(?:\.\d+)?/g,'#').replace(/[^\p{L}#]+/gu,' ').trim();
+  const a = norm(old.pattern), b = norm(q.pattern);
+  if (!a || !b) return false;
+  // Require a specific shared task label plus stem overlap for short labels.
+  const words = a.split(" ").filter(w => w.length > 2);
+  if (a === b && words.length >= 5) return true;
+  if (a === b || similarQuestion(a,b)) {
+    const A = new Set(norm(old.q).split(" ").filter(w=>w.length>2));
+    const B = new Set(norm(q.q).split(" ").filter(w=>w.length>2));
+    let common=0; for (const w of A) if(B.has(w)) common++;
+    return common / Math.max(1,A.size+B.size-common) >= 0.50;
+  }
+  return false;
+}
+
 async function start() {
 
   if (generating || activeTest) return;
@@ -1001,7 +1019,7 @@ async function resumePreparation() {
           if(signal.aborted||fatal) return;
           let added=0;
           for(const q of batch) {
-            if(preparation.questions.some(old=>similarQuestion(old.q,q.q)||similarQuestion(old.pattern,q.pattern))) continue;
+            if(preparation.questions.some(old=>duplicateQuestion(old,q))) continue;
             preparation.questions.push(q); added++;
           }
           if(!added) throw Error('Repeated question batch received.');

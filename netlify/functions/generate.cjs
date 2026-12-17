@@ -12,9 +12,10 @@ const {
 
 const chapters = require("../../chapters.json");
 
-const VERSION = "forge-batch-20261216-r1";
+const VERSION = "forge-fast-20261217-r2";
 const optionKey = s => String(s ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
 
+const cooldown = new Map();
 const TYPES = ["Theory", "Numerical", "Mixed"];
 
 const reply = (statusCode, data) => ({
@@ -67,6 +68,24 @@ function similar(a, b) {
 
   return common /
     Math.max(1, A.size + B.size - common) >= 0.72;
+}
+
+// A broad conceptual label alone is not proof of an identical task.
+function duplicateQuestion(old, q) {
+  if (old.c && old.c !== q.c) return false;
+  if (similar(old.q, q.q)) return true;
+  const a = norm(old.pattern), b = norm(q.pattern);
+  if (!a || !b) return false;
+  // Require a specific shared task label plus stem overlap for short labels.
+  const words = a.split(" ").filter(w => w.length > 2);
+  if (a === b && words.length >= 5) return true;
+  if (a === b || similar(a,b)) {
+    const A = new Set(norm(old.q).split(" ").filter(w=>w.length>2));
+    const B = new Set(norm(q.q).split(" ").filter(w=>w.length>2));
+    let common=0; for (const w of A) if(B.has(w)) common++;
+    return common / Math.max(1,A.size+B.size-common) >= 0.50;
+  }
+  return false;
 }
 
 function hash(s) {
@@ -414,7 +433,9 @@ async function generateBatch({
   const accepted = [];
   let lastError = "No valid response";
 
-  for (const model of models) {
+  const ready = models.filter(m => (cooldown.get(m)||0) <= Date.now());
+  // Cooldowns are best-effort and local to a warm function instance.
+  for (const model of (ready.length ? ready : models.slice(0,1)).slice(0,2)) {
     const remainingTime = deadline - Date.now();
 
     if (remainingTime < 3500) break;
@@ -423,6 +444,7 @@ async function generateBatch({
 
     if (need <= 0) break;
 
+    const requested = Math.min(need + 2, 7);
     const chapterMap = allowed.map(
       (name, i) => ({
         id: i + 1,
@@ -431,7 +453,7 @@ async function generateBatch({
     );
 
     const prompt = `
-Create ${need} original CUET UG ${subject} MCQs.
+Create ${requested} original CUET UG ${subject} MCQs.
 
 Difficulty: ${level}
 Question category: ${type}
@@ -458,13 +480,14 @@ Solve each question carefully.
 Provide at least five useful solution steps.
 Explain why the other options are wrong.
 
-Use distinct concepts and solution methods.
+Use distinct concepts and solution methods. Each pattern must describe the specific reasoning task, not just the chapter or formula. Vary the unknown quantity, reasoning direction, constraints and conceptual application. Avoid near-identical templates.
+Variation seed: ${crypto.randomBytes(4).toString("hex")}
 Do not merely change numerical values.
 
 Avoid these previous questions and patterns:
 ${JSON.stringify(
   [...history, ...accepted]
-    .slice(-100)
+    .slice(-45)
     .map(q => ({
       q: q.q,
       pattern: q.pattern
@@ -495,7 +518,7 @@ Return JSON only, using this exact structure:
 chapterId must be a number from the allowed chapter list.
 correct must be A, B, C or D.
 The example is a format example, not an actual question.
-Generate exactly ${need} questions.
+Generate exactly ${requested} questions.
 `;
 
     try {
@@ -521,7 +544,7 @@ Generate exactly ${need} questions.
           }),
           signal: AbortSignal.timeout(
             Math.min(
-              18000,
+              10000,
               remainingTime - 2000
             )
           )
@@ -539,6 +562,7 @@ Generate exactly ${need} questions.
             .slice(0, 350);
 
         console.warn(model, lastError);
+        if ([429,503,404].includes(res.status)) cooldown.set(model,Date.now()+(res.status===429?300000:60000));
 
         if ([401, 403].includes(res.status)) {
           break;
@@ -574,10 +598,7 @@ Generate exactly ${need} questions.
           const duplicate = [
             ...history,
             ...accepted
-          ].some(old =>
-            similar(old.q, q.q) ||
-            similar(old.pattern, q.pattern)
-          );
+          ].some(old => duplicateQuestion(old,q));
 
           if (duplicate) {
             throw Error("Duplicate question or pattern");
@@ -604,7 +625,8 @@ Generate exactly ${need} questions.
         lastError
       );
 
-      if (accepted.length >= count) break;
+      // Return useful partial results now; the client retains them and requests the remainder.
+      if (accepted.length) break;
 
     } catch (err) {
       lastError = String(err.message)
@@ -612,6 +634,7 @@ Generate exactly ${need} questions.
         .join("[REDACTED]");
 
       console.warn(model, lastError);
+      cooldown.set(model,Date.now()+30000);
     }
   }
 
@@ -625,7 +648,8 @@ Generate exactly ${need} questions.
 }
 
 exports.handler = async event => {
-  const deadline = Date.now() + 25000;
+  const started = Date.now();
+  const deadline = started + 23000;
 
   if (event.httpMethod === "GET") {
     return reply(200, { version: VERSION, mode: "batch", maxQuestions: 5 });
@@ -686,9 +710,11 @@ exports.handler = async event => {
       .filter(q => allowed.includes(q.c))
       .map(q => ({
         q: q.q,
+        c: q.c,
         pattern: q.pattern
       }));
 
+    console.log(VERSION,"history read ms",Date.now()-started,"records",history.length);
     const questions = await generateBatch({
       subject,
       allowed,
@@ -699,28 +725,22 @@ exports.handler = async event => {
       deadline
     });
 
-    const batch = db.batch();
-
-    for (const q of questions) {
-      const id = hash(norm(q.q));
-
-      batch.create(
-        db.collection("forgeQuestions").doc(id),
-        {
-          subject,
-          c: q.c,
-          q: q.q,
-          pattern: q.pattern,
-          created: FieldValue.serverTimestamp()
-        }
-      );
-    }
-
-    await batch.commit();
-
-    return reply(200, {
-      questions
-    });
+    const saved = await Promise.all(questions.map(async q => {
+      try {
+        await db.collection("forgeQuestions").doc(hash(norm(q.q))).create({
+          subject, c:q.c, q:q.q, pattern:q.pattern,
+          created:FieldValue.serverTimestamp()
+        });
+        return q;
+      } catch(err) {
+        if (err.code === 6 || err.code === "already-exists") return null;
+        throw err;
+      }
+    }));
+    const delivered = saved.filter(Boolean);
+    console.log(VERSION,"total ms",Date.now()-started,"delivered",delivered.length);
+    if (!delivered.length) return reply(422,{error:"Concurrent duplicate questions. Retry remaining batch."});
+    return reply(200,{questions:delivered});
 
   } catch (err) {
     console.error(

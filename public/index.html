@@ -253,6 +253,19 @@ svg {
   max-width: 100%;
   height: auto;
 }
+.question-visual {
+  margin: 14px auto 18px;
+  max-width: 580px;
+  border: 1px solid #e2e7f0;
+  border-radius: 14px;
+  background: #fff;
+  padding: 8px;
+  overflow: hidden;
+}
+.question-visual svg { display:block; width:100%; height:auto; }
+.question-visual figcaption { text-align:center; font-size:13px; color:#475569; padding:6px 4px; overflow-wrap:anywhere; }
+.visual-legend { display:flex; flex-wrap:wrap; justify-content:center; gap:6px 14px; font-size:12px; }
+
 
 .loader {
   height: 38px;
@@ -655,6 +668,7 @@ function discardPreparation() {
 }
 
 function validQuestion(q, type) {
+  if (q?.visual != null) { try { validateVisual(q.visual); } catch { return false; } }
   return q &&
     typeof q.q === "string" &&
     q.q.trim().length >= 12 &&
@@ -1089,7 +1103,136 @@ async function resumePreparation() {
   }
 }
 
+// V4.3: bounded declarative visuals; never accept HTML, SVG markup or image URLs.
+function validateVisual(v) {
+  const bad = () => { throw Error("Invalid question visual"); };
+  const label = (s,n=60) => typeof s === "string" && s.trim().length>0 && s.length<=n;
+  const num = n => typeof n==="number" && Number.isFinite(n) && Math.abs(n)<=1e12;
+  const point = (p,x0,x1,y0,y1) => Array.isArray(p) && p.length===2 && p.every(num) && p[0]>=x0 && p[0]<=x1 && p[1]>=y0 && p[1]<=y1;
+  const palette = ["blue","red","green","black","gray"];
+  const color = c => c===undefined || palette.includes(c);
+  if (!v || !label(v.title,100)) bad();
+  if (v.kind==="plot") {
+    const axis = a => Array.isArray(a) && a.length===3 && a.every(num) && a[1]>a[0] && a[2]>0 && (a[1]-a[0])/a[2]>=1 && (a[1]-a[0])/a[2]<=12.000001;
+    if (!axis(v.x) || !axis(v.y) || !label(v.xLabel) || !label(v.yLabel) ||
+        !Array.isArray(v.series) || !v.series.length || v.series.length>4) bad();
+    const inside = p => point(p,v.x[0],v.x[1],v.y[0],v.y[1]);
+    for (const s of v.series) {
+      if (!s || !color(s.color) || (s.label!==undefined && !label(s.label,35)) ||
+          !["line","points","dash","area"].includes(s.mode) ||
+          !Array.isArray(s.points) || s.points.length<(s.mode==="points"?1:s.mode==="area"?3:2) ||
+          s.points.length>60 || !s.points.every(inside)) bad();
+    }
+    if (v.series.length>1 && v.series.some(s=>!label(s.label,35))) bad();
+    return v;
+  }
+  if (v.kind==="diagram") {
+    if (!Array.isArray(v.items) || !v.items.length || v.items.length>36) bad();
+    const at = p => point(p,0,360,0,240);
+    let shapes=0;
+    for (const s of v.items) {
+      if (!s || !color(s.color)) bad();
+      switch(s.kind) {
+        case "line": case "dash": case "arrow": case "resistor": case "battery": case "capacitor":
+          if (!at(s.a) || !at(s.b) || (s.a[0]===s.b[0] && s.a[1]===s.b[1])) bad();
+          if (["resistor","battery","capacitor"].includes(s.kind) && Math.hypot(s.b[0]-s.a[0],s.b[1]-s.a[1])<24) bad();
+          shapes++; break;
+        case "polyline": case "polygon":
+          if (!Array.isArray(s.points) || s.points.length<(s.kind==="polygon"?3:2) || s.points.length>35 || !s.points.every(at)) bad();
+          shapes++; break;
+        case "circle":
+          if (!at(s.at) || !num(s.r) || s.r<=0 || s.r>120 || s.at[0]-s.r<0 || s.at[0]+s.r>360 || s.at[1]-s.r<0 || s.at[1]+s.r>240) bad();
+          shapes++; break;
+        case "rect":
+          if (!at(s.at) || !num(s.w) || !num(s.h) || s.w<=0 || s.h<=0 || s.at[0]+s.w>360 || s.at[1]+s.h>240) bad();
+          shapes++; break;
+        case "text":
+          if (!at(s.at) || !label(s.text,48)) bad();
+          break;
+        default: bad();
+      }
+    }
+    if (!shapes) bad();
+    return v;
+  }
+  bad();
+}
+
+const visualColors = {blue:"#3730a3",red:"#b91c1c",green:"#047857",black:"#17233b",gray:"#64748b"};
+function renderVisual(v) {
+  validateVisual(v);
+  const ink=(c,i=0)=>visualColors[c]||[visualColors.blue,visualColors.red,visualColors.green,visualColors.black][i%4];
+  const n=x=>Math.round(x*10000)/10000;
+  const line=(a,b,c,extra="")=>`<line x1="${n(a[0])}" y1="${n(a[1])}" x2="${n(b[0])}" y2="${n(b[1])}" stroke="${c}" ${extra}/>`;
+  const poly=(pts,c,tag="polyline",fill="none",extra="")=>`<${tag} points="${pts.map(p=>p.map(n).join(",")).join(" ")}" stroke="${c}" fill="${fill}" ${extra}/>`;
+  const txt=(p,s,c="#17233b",size=12,anchor="middle")=>`<text x="${n(p[0])}" y="${n(p[1])}" fill="${c}" stroke="none" font-size="${size}" text-anchor="${anchor}">${esc(s)}</text>`;
+  let drawing="", legend="";
+  if(v.kind==="plot") {
+    const L=62,R=344,T=20,B=196;
+    const X=x=>L+(x-v.x[0])/(v.x[1]-v.x[0])*(R-L);
+    const Y=y=>B-(y-v.y[0])/(v.y[1]-v.y[0])*(B-T);
+    const fmt=x=>Number(x.toPrecision(7)).toString();
+    const axisTicks=a=>Array.from({length:Math.floor((a[1]-a[0])/a[2]+1e-8)+1},(_,i)=>a[0]+i*a[2]);
+    for(const t of axisTicks(v.x)) {
+      const x=X(t);
+      drawing+=line([x,T],[x,B],"#dce2ec",'stroke-width="0.7"')+txt([x,B+15],fmt(t),"#475569",10);
+    }
+    for(const t of axisTicks(v.y)) {
+      const y=Y(t);
+      drawing+=line([L,y],[R,y],"#dce2ec",'stroke-width="0.7"')+txt([L-7,y+3],fmt(t),"#475569",10,"end");
+    }
+    drawing+=line([L,T],[L,B],"#334155")+line([L,B],[R,B],"#334155");
+    if(v.x[0]<0&&v.x[1]>0) drawing+=line([X(0),T],[X(0),B],"#94a3b8");
+    if(v.y[0]<0&&v.y[1]>0) drawing+=line([L,Y(0)],[R,Y(0)],"#94a3b8");
+    drawing+=txt([(L+R)/2,237],v.xLabel);
+    drawing+=`<text transform="translate(13 ${(T+B)/2}) rotate(-90)" text-anchor="middle" font-size="12" fill="#17233b" stroke="none">${esc(v.yLabel)}</text>`;
+    for(const [i,s] of v.series.entries()){
+      const c=ink(s.color,i), pts=s.points.map(([x,y])=>[X(x),Y(y)]);
+      if(s.mode==="points") drawing+=pts.map(([x,y])=>`<circle cx="${n(x)}" cy="${n(y)}" r="3" fill="${c}"/>`).join("");
+      else if(s.mode==="area") drawing+=poly(pts,c,"polygon",c,'fill-opacity="0.16" stroke-width="1.3"');
+      else drawing+=poly(pts,c,"polyline","none",s.mode==="dash"?'stroke-dasharray="5 4" stroke-width="2"':'stroke-width="2"');
+      if(s.label)legend+=`<span style="color:${c}">● ${esc(s.label)}</span>`;
+    }
+  } else {
+    for(const s of v.items) {
+      const c=ink(s.color), p=s.at;
+      switch(s.kind) {
+        case "line": drawing+=line(s.a,s.b,c); break;
+        case "dash": drawing+=line(s.a,s.b,c,'stroke-dasharray="5 4"'); break;
+        case "arrow": {
+          const [a,b]=[s.a,s.b], ang=Math.atan2(b[1]-a[1],b[0]-a[0]);
+          const head=[ang+2.65,ang-2.65].map(t=>[b[0]+9*Math.cos(t),b[1]+9*Math.sin(t)]);
+          drawing+=line(a,b,c)+poly([head[0],b,head[1]],c);break;
+        }
+        case "polyline": drawing+=poly(s.points,c);break;
+        case "polygon": drawing+=poly(s.points,c,"polygon",c,'fill-opacity=".13"');break;
+        case "circle": drawing+=`<circle cx="${p[0]}" cy="${p[1]}" r="${s.r}" stroke="${c}" fill="none"/>`;break;
+        case "rect": drawing+=`<rect x="${p[0]}" y="${p[1]}" width="${s.w}" height="${s.h}" stroke="${c}" fill="none"/>`;break;
+        case "text": drawing+=txt(p,s.text,c,13);break;
+        default: {
+          const [a,b]=[s.a,s.b], dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
+          const P=(t,h=0)=>[a[0]+dx*t-dy/len*h,a[1]+dy*t+dx/len*h];
+          if(s.kind==="resistor"){
+            const pts=[a,P(.2),...Array.from({length:7},(_,i)=>P(.24+.52*i/6,i%2? -5:5)),P(.8),b];
+            drawing+=poly(pts,c);
+          } else {
+            const gap=Math.min(5/len,.2), left=.5-gap,right=.5+gap;
+            const h1=s.kind==="battery"?12:11,h2=s.kind==="battery"?6:11;
+            drawing+=line(a,P(left),c)+line(P(right),b,c)+line(P(left,-h1),P(left,h1),c)+line(P(right,-h2),P(right,h2),c);
+          }
+        }
+      }
+    }
+  }
+  return `<figure class="question-visual"><svg viewBox="0 0 360 250" role="img" aria-label="${esc(v.title)}" xmlns="http://www.w3.org/2000/svg"><g stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${drawing}</g></svg>${legend?'<div class="visual-legend">'+legend+'</div>':''}<figcaption>${esc(v.title)}${v.kind==="diagram"?' · schematic':''}</figcaption></figure>`;
+}
+
 function diagram(q) {
+  if(q.visual) {
+    try { return renderVisual(q.visual); }
+    catch { return '<p role="status">This visual could not be displayed. Report this question rather than guessing.</p>'; }
+  }
+
 
   const g = q.graph;
 

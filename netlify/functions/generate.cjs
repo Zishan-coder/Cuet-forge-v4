@@ -12,7 +12,7 @@ const {
 
 const chapters = require("../../chapters.json");
 
-const VERSION = "forge-fast-20261217-r2";
+const VERSION = "forge-visual-v43-r1";
 const optionKey = s => String(s ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
 
 const cooldown = new Map();
@@ -197,6 +197,61 @@ function resolveChapter(q, allowed) {
     : null;
 }
 
+// V4.3: bounded declarative visuals; never accept HTML, SVG markup or image URLs.
+function validateVisual(v) {
+  const bad = () => { throw Error("Invalid question visual"); };
+  const label = (s,n=60) => typeof s === "string" && s.trim().length>0 && s.length<=n;
+  const num = n => typeof n==="number" && Number.isFinite(n) && Math.abs(n)<=1e12;
+  const point = (p,x0,x1,y0,y1) => Array.isArray(p) && p.length===2 && p.every(num) && p[0]>=x0 && p[0]<=x1 && p[1]>=y0 && p[1]<=y1;
+  const palette = ["blue","red","green","black","gray"];
+  const color = c => c===undefined || palette.includes(c);
+  if (!v || !label(v.title,100)) bad();
+  if (v.kind==="plot") {
+    const axis = a => Array.isArray(a) && a.length===3 && a.every(num) && a[1]>a[0] && a[2]>0 && (a[1]-a[0])/a[2]>=1 && (a[1]-a[0])/a[2]<=12.000001;
+    if (!axis(v.x) || !axis(v.y) || !label(v.xLabel) || !label(v.yLabel) ||
+        !Array.isArray(v.series) || !v.series.length || v.series.length>4) bad();
+    const inside = p => point(p,v.x[0],v.x[1],v.y[0],v.y[1]);
+    for (const s of v.series) {
+      if (!s || !color(s.color) || (s.label!==undefined && !label(s.label,35)) ||
+          !["line","points","dash","area"].includes(s.mode) ||
+          !Array.isArray(s.points) || s.points.length<(s.mode==="points"?1:s.mode==="area"?3:2) ||
+          s.points.length>60 || !s.points.every(inside)) bad();
+    }
+    if (v.series.length>1 && v.series.some(s=>!label(s.label,35))) bad();
+    return v;
+  }
+  if (v.kind==="diagram") {
+    if (!Array.isArray(v.items) || !v.items.length || v.items.length>36) bad();
+    const at = p => point(p,0,360,0,240);
+    let shapes=0;
+    for (const s of v.items) {
+      if (!s || !color(s.color)) bad();
+      switch(s.kind) {
+        case "line": case "dash": case "arrow": case "resistor": case "battery": case "capacitor":
+          if (!at(s.a) || !at(s.b) || (s.a[0]===s.b[0] && s.a[1]===s.b[1])) bad();
+          if (["resistor","battery","capacitor"].includes(s.kind) && Math.hypot(s.b[0]-s.a[0],s.b[1]-s.a[1])<24) bad();
+          shapes++; break;
+        case "polyline": case "polygon":
+          if (!Array.isArray(s.points) || s.points.length<(s.kind==="polygon"?3:2) || s.points.length>35 || !s.points.every(at)) bad();
+          shapes++; break;
+        case "circle":
+          if (!at(s.at) || !num(s.r) || s.r<=0 || s.r>120 || s.at[0]-s.r<0 || s.at[0]+s.r>360 || s.at[1]-s.r<0 || s.at[1]+s.r>240) bad();
+          shapes++; break;
+        case "rect":
+          if (!at(s.at) || !num(s.w) || !num(s.h) || s.w<=0 || s.h<=0 || s.at[0]+s.w>360 || s.at[1]+s.h>240) bad();
+          shapes++; break;
+        case "text":
+          if (!at(s.at) || !label(s.text,48)) bad();
+          break;
+        default: bad();
+      }
+    }
+    if (!shapes) bad();
+    return v;
+  }
+  bad();
+}
+
 function normalize(q, allowed, type) {
   if (!q || typeof q !== "object") {
     throw Error("Invalid question object");
@@ -347,7 +402,9 @@ function normalize(q, allowed, type) {
     steps
   };
 
-  if (q.graph) {
+  if (q.visual != null) result.visual = validateVisual(q.visual);
+
+  if (q.graph && !result.visual) {
     const g = q.graph;
 
     if (
@@ -378,6 +435,9 @@ function normalize(q, allowed, type) {
     };
   }
 
+  if (!result.visual && !result.graph && /(?:as shown (?:below|in the (?:figure|diagram|graph|circuit))|(?:given|following|shown|above|below) (?:figure|diagram|graph|circuit)|(?:figure|diagram|graph|circuit) (?:shown|below|above))/i.test(stem)) {
+    throw Error("Question refers to a missing visual");
+  }
   return result;
 }
 
@@ -471,8 +531,13 @@ Write natural English examination questions.
 Do not use semicolons in question stems.
 Write proper scientific units.
 Avoid formula hints in question wording.
-Every question must be self-contained.
-Do not refer to missing diagrams.
+Every question must be self-contained, including any supplied visual.
+Use genuine visual interpretation questions whenever relevant, especially graphs in Maths, motion/electricity/optics diagrams in Physics, and molecular geometry, bonding and reaction graphs in Chemistry. Aim for one or more visual questions in a batch when appropriate to the chapter and category. Do not force a graphic onto a purely textual question. The visual must contain necessary data, not reveal the answer. Never refer to a missing visual.
+Optional "visual" field, omitted for text questions. Two supported formats:
+Plot: {"kind":"plot","title":"Velocity against time","xLabel":"Time (s)","yLabel":"Velocity (m/s)","x":[0,6,2],"y":[-4,8,4],"series":[{"mode":"line","points":[[0,0],[2,4],[6,8]]}]}
+x and y are [minimum,maximum,tick interval], max 12 intervals each. Points are actual data coordinates, within these ranges. Series mode: line, dash, points, or area (filled polygon). Use labels for each series if multiple. Optional color: blue, red, green, black, gray. Plot enough samples for curves; align all values, labels and correct answer.
+Diagram: {"kind":"diagram","title":"Two nodes connected by a resistor","items":[{"kind":"resistor","a":[40,100],"b":[320,100]},{"kind":"text","at":[180,82],"text":"4 Ω"}]}
+Diagram coordinates use a 360 × 240 canvas with y increasing downward. Items: line/dash/arrow/resistor/battery/capacitor with a,b endpoints; circle with at,r; rect with at (top-left),w,h; polyline/polygon with points (polygon lightly shaded); text with at and text (centered). Use text items for all labels, values, atom symbols and polarity; battery long plate is toward a. Use simple, readable layouts with padding. Make connections and geometry scientifically correct. Diagrams schematic unless plot uses actual units. No URLs or raw SVG/HTML. Include visual only using these formats.
 
 Use exactly four distinct answer options.
 Only one option may be correct.

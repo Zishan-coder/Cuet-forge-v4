@@ -352,6 +352,22 @@ svg {
   }
 }
 .solution-lines{line-height:1.8;overflow-wrap:anywhere}.solution-lines>div{white-space:pre-wrap;margin:0 0 10px;padding:0}
+.mixPresets{display:flex;gap:8px;flex-wrap:wrap}
+.mixPresets button{flex:1 1 108px;font-size:14px;padding:9px 6px}
+.mixRows{margin-top:12px}
+.mixRow{display:grid;grid-template-columns:minmax(0,1fr) 44px 64px 44px;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid #e8edf6}
+.mixRow label{font-size:15px;font-weight:600}
+.mixRow button,.mixRow select{min-width:0;width:100%;padding:4px;text-align:center;font-variant-numeric:tabular-nums}
+.mixRow button{font-size:21px;color:#4338ca;touch-action:manipulation}
+.mixBar{display:flex;margin:18px 0 10px;height:8px;border-radius:9px;overflow:hidden;background:#eef2f7}
+.mixBar i:first-child,.mixLegend span:first-child:before{background:#4f46e5}
+.mixBar i:nth-child(2),.mixLegend span:nth-child(2):before{background:#0d9488}
+.mixBar i:last-child,.mixLegend span:last-child:before{background:#d97706}
+.mixLegend{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:14px}
+.mixLegend span:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+.mixTotal{margin-top:12px;color:#047857}
+.mixTotal.needsChange{color:#9a3412}
+@media(max-width:370px){.mixRow{grid-template-columns:1fr 42px 56px 42px;gap:4px}.mixRow label{font-size:14px}}
 </style>
 </head>
 
@@ -436,7 +452,7 @@ const SESSION_KEY = "forgeActiveV41";
 function saveTest() {
   if (!activeTest) return;
   try {
-    localStorage.setItem(SESSION_KEY, JSON.stringify({subject,chapter,level,questions:qs,answers,marked:[...marked],idx,remainingMs:paused?remainingMs:Math.max(0,deadline-Date.now())}));
+    localStorage.setItem(SESSION_KEY, JSON.stringify({subject,chapter,level,mix:targets,questions:qs,answers,marked:[...marked],idx,remainingMs:paused?remainingMs:Math.max(0,deadline-Date.now())}));
     storageOK = true;
   } catch { storageOK = false; }
   lastSaved = Date.now();
@@ -444,6 +460,7 @@ function saveTest() {
 function clearTest() {
   try { localStorage.removeItem(SESSION_KEY); } catch {}
   activeTest = false;
+  draft={...defaultMix}; mixMode="Default";
   paused = false;
   clearInterval(timer);
 }
@@ -451,6 +468,7 @@ function restoreTest() {
   try {
     const saved = JSON.parse(localStorage.getItem(SESSION_KEY)||"null");
     if (!validSavedPreparation(saved) || saved.questions.length!==20 || !Number.isFinite(saved.remainingMs)) return;
+    targets={...savedMix(saved)};
     subject=saved.subject; chapter=saved.chapter; level=saved.level; qs=saved.questions;
     answers={};
     for (const [k,v] of Object.entries(saved.answers||{})) if (/^\d+$/.test(k)&&Number(k)<20&&Number.isInteger(v)&&v>=0&&v<4) answers[k]=v;
@@ -479,11 +497,59 @@ function resumeTest() {
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseTest()});
 window.addEventListener('pagehide',()=>{if(activeTest&&!paused)pauseTest()});
 
-const targets = {
-  Theory: 7,
-  Numerical: 10,
-  Mixed: 3
-};
+const defaultMix = Object.freeze({Theory:7,Numerical:10,Mixed:3});
+const kinds = Object.keys(defaultMix);
+let targets = {...defaultMix};
+let draft = {...defaultMix};
+let mixMode = "Default";
+function totalOf(m) { return kinds.reduce((n,k)=>n+m[k],0); }
+function validMix(m) {
+  return !!m && typeof m==="object" && !Array.isArray(m) &&
+    Object.keys(m).length===3 && kinds.every(k=>Number.isInteger(m[k])&&m[k]>=0&&m[k]<=20) && totalOf(m)===20;
+}
+function savedMix(p) { return p.mix===undefined ? defaultMix : p.mix; }
+function mixText(m) { return kinds.map(k=>m[k]+" "+k.toLowerCase()).join(" · "); }
+function sameMix(a,b) { return kinds.every(k=>a[k]===b[k]); }
+function pickMix(mode) {
+  if(mode==="Default") draft={...defaultMix};
+  else if(kinds.includes(mode)) draft=Object.fromEntries(kinds.map(k=>[k,k===mode?20:0]));
+  mixMode=mode;
+  document.getElementById("mixBox").innerHTML=mixControls();
+  syncMix();
+}
+function changeMix(k,v) {
+  if(!kinds.includes(k)||!Number.isInteger(v)||v<0||v>20)return;
+  draft[k]=v;
+  syncMix();
+}
+function mixControls() {
+  const buttons=["Default",...kinds,"Custom"];
+  return `<div class="mixPresets" role="group" aria-label="Question distribution">
+  ${buttons.map(k=>`<button type="button" aria-pressed="${mixMode===k}" class="${mixMode===k?'active':''}" onclick="pickMix('${k}')">${kinds.includes(k)?k+' only':k}</button>`).join("")}</div>
+  ${mixMode==="Custom"?`<div class="mixRows">${kinds.map(k=>`<div class="mixRow">
+  <label for="qty${k}">${k}</label>
+  <button id="minus${k}" aria-label="Decrease ${k}" onclick="changeMix('${k}',draft.${k}-1)">−</button>
+  <select id="qty${k}" onchange="changeMix('${k}',Number(this.value))">${Array.from({length:21},(_,n)=>`<option ${n===draft[k]?'selected':''}>${n}</option>`).join("")}</select>
+  <button id="plus${k}" aria-label="Increase ${k}" onclick="changeMix('${k}',draft.${k}+1)">+</button>
+  </div>`).join("")}</div>`:""}
+  <div id="mixReadout" aria-live="polite"></div>`;
+}
+function syncMix(){
+  const n=totalOf(draft), diff=20-n;
+  for(const k of kinds) {
+    const el=document.getElementById("qty"+k);
+    if(el){
+      el.value=String(draft[k]);
+      document.getElementById("minus"+k).disabled=draft[k]===0;
+      document.getElementById("plus"+k).disabled=draft[k]===20;
+    }
+  }
+  document.getElementById("mixReadout").innerHTML=
+    `<div class="mixBar" aria-hidden="true">${kinds.map(k=>`<i style="width:${100*draft[k]/Math.max(n,20)}%"></i>`).join("")}</div>
+    <div class="mixLegend">${kinds.map(k=>`<span>${draft[k]} ${k.toLowerCase()}</span>`).join("")}</div>
+    ${mixMode==="Custom"?`<div class="mixTotal ${diff?'needsChange':''}"><b>${n}/20</b> · ${diff?(diff>0?'Add ':'Remove ')+Math.abs(diff)+' question'+(Math.abs(diff)===1?'':'s'):'Ready to start'}</div>`:""}`;
+  document.getElementById("beginTest").disabled=!validMix(draft);
+}
 
 function home() {
   clearInterval(timer);
@@ -569,17 +635,13 @@ function home() {
 
       </div>
 
+      <h2>04 / Question distribution</h2>
+      <div id="mixBox">${mixControls()}</div>
       <p>20 questions · 24 minutes · +5 / −1</p>
-
-      <div class="progress">
-        <i style="width:35%"></i>
-      </div>
-
-      <p>7 theory · 10 numerical · 3 mixed</p>
 
       <button
         class="primary wide"
-        onclick="start()">
+        id="beginTest" onclick="start()">
 
         Start practice test →
 
@@ -599,7 +661,7 @@ function home() {
         <p>
           ${esc(preparation.subject)} ·
           ${esc(preparation.chapter)} ·
-          ${esc(preparation.level)}
+          ${esc(preparation.level)}<br>${mixText(savedMix(preparation))}
         </p>
 
         <button
@@ -635,6 +697,7 @@ function home() {
 
     </div>
   `;
+  syncMix();
 }
 
 function choose(s) {
@@ -685,7 +748,8 @@ function validQuestion(q, type) {
 }
 
 function validSavedPreparation(p) {
-  if (!p || !bankAvailable) return false;
+  if (!p || !bankAvailable || !validMix(savedMix(p))) return false;
+  const targets=savedMix(p);
 
   if (!Object.hasOwn(BANK, p.subject)) {
     return false;
@@ -768,7 +832,7 @@ function progress(message) {
 
     <div class="panel">
 
-      ${Object.keys(targets).map(type => `
+      ${kinds.filter(type=>targets[type]>0).map(type => `
         <div class="row">
           <b>${type}</b>
 
@@ -970,13 +1034,13 @@ function duplicateQuestion(old, q) {
 
 async function start() {
 
-  if (generating || activeTest) return;
+  if (generating || activeTest || !validMix(draft)) return;
 
   if (
     preparation &&
     preparation.subject === subject &&
     preparation.chapter === chapter &&
-    preparation.level === level
+    preparation.level === level && sameMix(savedMix(preparation),draft)
   ) {
     return resumePreparation();
   }
@@ -993,6 +1057,7 @@ async function start() {
     subject,
     chapter,
     level,
+    mix: {...draft},
     questions: []
   };
 
@@ -1005,6 +1070,7 @@ async function resumePreparation() {
 
   if (generating || !preparation) return;
 
+  targets={...savedMix(preparation)};
   generating = true;
 
   generationController = new AbortController();
@@ -1019,13 +1085,22 @@ async function resumePreparation() {
 
     progress("Connecting to the question engine");
 
-    // At most three requests in flight, one per category.
+    // Split a large category into independent quotas, within three parallel requests.
+    const lanes=kinds.map(type=>({type,left:targets[type]-countType(type)})).filter(l=>l.left>0);
+    while(lanes.length && lanes.length<3){
+      const largest=lanes.reduce((a,b)=>a.left>=b.left?a:b);
+      const cap=largest.type==="Mixed"?3:largest.type==="Theory"?4:5;
+      if(largest.left<=cap)break;
+      const share=Math.floor(largest.left/2);
+      largest.left-=share;
+      lanes.push({type:largest.type,left:share});
+    }
     // Wait for every worker before allowing a retry or changing preparation.
     let fatal = null;
-    const workers = Object.keys(targets).map(async type => {
+    const workers = lanes.map(async ({type,left}) => {
       let failures = 0;
-      while (!fatal && !signal.aborted && countType(type)<targets[type]) {
-        const remaining=targets[type]-countType(type);
+      while (!fatal && !signal.aborted && left>0) {
+        const remaining=left;
         const cap=type==='Theory'?4:type==='Mixed'?3:5;
         const count=Math.max(1,Math.min(remaining,failures?Math.floor(cap/2):cap));
         try {
@@ -1037,6 +1112,7 @@ async function resumePreparation() {
             preparation.questions.push(q); added++;
           }
           if(!added) throw Error('Repeated question batch received.');
+          left-=added;
           savePreparation(); failures=0;
           progress(preparation.questions.length+' questions validated · parallel generation');
         } catch(err) {

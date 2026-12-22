@@ -12,7 +12,7 @@ const {
 
 const chapters = require("../../chapters.json");
 
-const VERSION = "forge-visual-v43-r1";
+const VERSION = "forge-batch-v46-r1";
 const optionKey = s => String(s ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
 
 const cooldown = new Map();
@@ -479,6 +479,7 @@ async function generateBatch({
   type,
   count,
   history,
+  extra=0, sequence=0,
   deadline
 }) {
   const key = process.env.GEMINI_API_KEY.trim();
@@ -493,9 +494,14 @@ async function generateBatch({
   const accepted = [];
   let lastError = "No valid response";
 
+  const approaches=["interpret data and infer a hidden quantity","compare two conditions or reverse a standard task","combine two distinct principles in an application","test limits, units and physical consistency","analyze a measurement or experimental observation","reason from a constraint or counterexample"];
   const ready = models.filter(m => (cooldown.get(m)||0) <= Date.now());
   // Cooldowns are best-effort and local to a warm function instance.
-  for (const model of (ready.length ? ready : models.slice(0,1)).slice(0,2)) {
+  const candidates=ready.length ? ready : models.filter(m=>(cooldown.get(m)||0)-Date.now()<30000).sort((a,b)=>cooldown.get(a)-cooldown.get(b)).slice(0,1);
+  if(!candidates.length) throw Error("Provider temporarily busy. Retry shortly.");
+  let attempt=0;
+  for (const model of candidates.slice(0,3)) {
+    attempt++;
     const remainingTime = deadline - Date.now();
 
     if (remainingTime < 3500) break;
@@ -504,7 +510,7 @@ async function generateBatch({
 
     if (need <= 0) break;
 
-    const requested = Math.min(need + 2, 7);
+    const requested = Math.min(need + (need<=2?3:2), 7);
     const chapterMap = allowed.map(
       (name, i) => ({
         id: i + 1,
@@ -546,16 +552,17 @@ Provide at least five useful solution steps.
 Explain why the other options are wrong.
 
 Use distinct concepts and solution methods. Each pattern must describe the specific reasoning task, not just the chapter or formula. Vary the unknown quantity, reasoning direction, constraints and conceptual application. Avoid near-identical templates.
+Favor this reasoning style when appropriate to the category, varying the actual task within the batch: ${approaches[(sequence+attempt-1)%approaches.length]}.
 Variation seed: ${crypto.randomBytes(4).toString("hex")}
 Do not merely change numerical values.
 
 Avoid these previous questions and patterns:
 ${JSON.stringify(
   [...history, ...accepted]
-    .slice(-45)
+    .slice(-55)
     .map(q => ({
-      q: q.q,
-      pattern: q.pattern
+      q: q.q.slice(0,110),
+      pattern: String(q.pattern||"").slice(0,90)
     }))
 )}
 
@@ -609,7 +616,7 @@ Generate exactly ${requested} questions.
           }),
           signal: AbortSignal.timeout(
             Math.min(
-              10000,
+              need<=2?7800:11300,
               remainingTime - 2000
             )
           )
@@ -627,7 +634,7 @@ Generate exactly ${requested} questions.
             .slice(0, 350);
 
         console.warn(model, lastError);
-        if ([429,503,404].includes(res.status)) cooldown.set(model,Date.now()+(res.status===429?300000:60000));
+        if ([429,503,404].includes(res.status)) cooldown.set(model,Date.now()+(res.status===429?300000:res.status===404?600000:12000));
 
         if ([401, 403].includes(res.status)) {
           break;
@@ -651,7 +658,7 @@ Generate exactly ${requested} questions.
       const rejected = {};
 
       for (const item of raw) {
-        if (accepted.length >= count) break;
+        if (accepted.length >= count+extra) break;
 
         try {
           const q = normalize(
@@ -685,7 +692,7 @@ Generate exactly ${requested} questions.
         "accepted",
         accepted.length,
         "/",
-        count,
+        count+extra,
         "rejected",
         lastError
       );
@@ -699,7 +706,7 @@ Generate exactly ${requested} questions.
         .join("[REDACTED]");
 
       console.warn(model, lastError);
-      cooldown.set(model,Date.now()+30000);
+      cooldown.set(model,Date.now()+10000);
     }
   }
 
@@ -773,6 +780,7 @@ exports.handler = async event => {
     const history = snapshot.docs
       .map(d => d.data())
       .filter(q => allowed.includes(q.c))
+      .sort((a,b)=>(a.created?.seconds||0)-(b.created?.seconds||0))
       .map(q => ({
         q: q.q,
         c: q.c,
@@ -787,6 +795,8 @@ exports.handler = async event => {
       type,
       count,
       history,
+      extra:Number.isInteger(body.extra)?Math.max(0,Math.min(2,body.extra)):0,
+      sequence:Number.isSafeInteger(body.sequence)&&body.sequence>=0?body.sequence%6:0,
       deadline
     });
 

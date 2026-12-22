@@ -914,7 +914,7 @@ function showFailure(message) {
   `;
 }
 
-async function requestBatch(type, count, signal) {
+async function requestBatch(type, count, signal, extra=0, sequence=0) {
 
   const controller = new AbortController();
 
@@ -942,7 +942,7 @@ async function requestBatch(type, count, signal) {
           subject: preparation.subject,
           chapter: preparation.chapter,
           level: preparation.level,
-          type,
+          type, extra, sequence,
           count
         }),
         signal: controller.signal,
@@ -972,7 +972,7 @@ async function requestBatch(type, count, signal) {
     if (
       !Array.isArray(data.questions) ||
       !data.questions.length ||
-      data.questions.length > count
+      data.questions.length > count+extra
     ) {
       throw Error("Invalid question batch received.");
     }
@@ -1085,52 +1085,62 @@ async function resumePreparation() {
 
     progress("Connecting to the question engine");
 
-    // Split a large category into independent quotas, within three parallel requests.
-    const lanes=kinds.map(type=>({type,left:targets[type]-countType(type)})).filter(l=>l.left>0);
-    while(lanes.length && lanes.length<3){
-      const largest=lanes.reduce((a,b)=>a.left>=b.left?a:b);
-      const cap=largest.type==="Mixed"?3:largest.type==="Theory"?4:5;
-      if(largest.left<=cap)break;
-      const share=Math.floor(largest.left/2);
-      largest.left-=share;
-      lanes.push({type:largest.type,left:share});
-    }
-    // Wait for every worker before allowing a retry or changing preparation.
-    let fatal = null;
-    const workers = lanes.map(async ({type,left}) => {
-      let failures = 0;
-      while (!fatal && !signal.aborted && left>0) {
-        const remaining=left;
-        const cap=type==='Theory'?4:type==='Mixed'?3:5;
-        const count=Math.max(1,Math.min(remaining,failures?Math.floor(cap/2):cap));
-        try {
-          const batch=await requestBatch(type,count,signal);
-          if(signal.aborted||fatal) return;
-          let added=0;
-          for(const q of batch) {
-            if(preparation.questions.some(old=>duplicateQuestion(old,q))) continue;
-            preparation.questions.push(q); added++;
-          }
-          if(!added) throw Error('Repeated question batch received.');
-          left-=added;
-          savePreparation(); failures=0;
-          progress(preparation.questions.length+' questions validated · parallel generation');
-        } catch(err) {
-          if(signal.aborted||fatal) return;
-          failures++;
-          const message=err.message||'Request failed';
-          if(failures>=3||/configuration|environment variable|firebase service account|invalid chapter selection|HTTP 401|HTTP 403/i.test(message)) {
-            fatal=message; generationController.abort(); return;
-          }
-          progress('Retrying a smaller '+type.toLowerCase()+' batch · saved questions retained');
-          await delay(1500*failures);
+    // Share remaining slots. Keep successful work even when a sibling request fails.
+    const reserved={Theory:0,Numerical:0,Mixed:0};
+    const errors={Theory:0,Numerical:0,Mixed:0};
+    const until={Theory:0,Numerical:0,Mixed:0};
+    const reasons={};
+    let fatal="", sequence=0;
+    const started=Date.now();
+    const free=t=>targets[t]-countType(t)-reserved[t];
+    async function worker(){
+      while(!fatal&&!signal.aborted){
+        const open=kinds.filter(t=>free(t)>0&&errors[t]<5);
+        if(!open.length||Date.now()-started>=75000)return;
+        const now=Date.now();
+        const type=open.filter(t=>until[t]<=now).sort((a,b)=>reserved[a]-reserved[b]||free(b)-free(a))[0];
+        if(!type){
+          await delay(Math.min(400,Math.max(10,Math.min(...open.map(t=>until[t]))-now)));
+          continue;
         }
+        const count=Math.min(free(type),errors[type]?3:5);
+        const extra=Math.min(2,free(type)-count);
+        reserved[type]+=count+extra;
+        try {
+          const batch=await requestBatch(type,count,signal,extra,sequence++);
+          if(signal.aborted)return;
+          let added=0;
+          for(const q of batch){
+            if(countType(type)>=targets[type])break;
+            if(preparation.questions.some(old=>duplicateQuestion(old,q)))continue;
+            preparation.questions.push(q);added++;
+          }
+          if(!added) {
+            if(countType(type)>=targets[type])continue;
+            throw Error('Repeated question batch received.');
+          }
+          savePreparation();errors[type]=0;until[type]=0;
+          progress(preparation.questions.length+' questions validated');
+        }catch(err){
+          if(signal.aborted)return;
+          const message=err.message||'Request failed';
+          reasons[type]=message;
+          if(/configuration|environment variable|firebase service account|invalid chapter selection|HTTP (401|403|429)/i.test(message)){
+            fatal=message;return;
+          }
+          const tries=++errors[type];
+          until[type]=Date.now()+Math.min(6000,850*2**(tries-1))+Math.floor(Math.random()*400);
+          progress('Retrying missing '+type.toLowerCase()+' questions · keeping completed questions');
+        }finally{reserved[type]-=count+extra;}
       }
-    });
-    await Promise.allSettled(workers);
-    if(fatal) throw Error(fatal);
-    if(signal.aborted) throw Error('Preparation paused.');
-
+    }
+    const results=await Promise.allSettled([worker(),worker(),worker()]);
+    if(signal.aborted)throw Error('Preparation paused.');
+    const missing=kinds.filter(t=>countType(t)<targets[t]);
+    if(missing.length){
+      const msg=fatal||results.find(r=>r.status==="rejected")?.reason?.message||reasons[missing[0]]||"Generation is taking longer than usual.";
+      throw Error(missing.map(t=>(targets[t]-countType(t))+' '+t.toLowerCase()).join(', ')+' remaining. '+msg);
+    }
     if (preparation.questions.length !== 20) {
       throw Error("Incomplete test.");
     }

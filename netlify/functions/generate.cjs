@@ -12,11 +12,11 @@ const {
 
 const chapters = require("../../chapters.json");
 
-const VERSION = "forge-batch-v47-r1";
+const VERSION = "forge-batch-v48-r1";
 const optionKey = s => String(s ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
 
 const cooldown = new Map();
-let lastGoodModel = null;
+const modelQuality = new Map();
 const TYPES = ["Theory", "Numerical", "Mixed"];
 
 const reply = (statusCode, data) => ({
@@ -473,6 +473,45 @@ function getDB() {
   return getFirestore();
 }
 
+
+// Keep the existing duplicate rules. Give Gemini substantially more of the
+// same history that the validator uses, instead of repeatedly rejecting tasks
+// the model was never warned about.
+function noveltyBrief(history, allowed) {
+  const grouped = new Map(allowed.map((name,i)=>[name,{chapterId:i+1,patterns:[],seen:new Set()}]));
+  let budget=36000;
+  for (const old of [...history].reverse()) {
+    const group=grouped.get(old.c);
+    if (!group) continue;
+    const pattern=norm(old.pattern).slice(0,150);
+    const label=pattern.length>=12?pattern:norm(old.q).slice(0,150);
+    if (!label || group.seen.has(label)) continue;
+    if (budget<label.length+8) continue;
+    group.seen.add(label);group.patterns.push(label);budget-=label.length+8;
+  }
+  return JSON.stringify({
+    excludedTasks:[...grouped.values()].map(({chapterId,patterns})=>({chapterId,patterns})),
+    recentStems:history.slice(-18).map(q=>({c:q.c,q:String(q.q||"").slice(0,180)}))
+  });
+}
+const lenses={
+  Theory:["distinguish two closely related concepts","infer a conclusion from a precise observation","evaluate competing statements","identify a counterexample or exceptional case","compare boundary conditions","interpret a qualitative trend or diagram","predict the effect of changing a constraint","test assumptions behind a law","distinguish necessary from sufficient conditions","identify and explain a conceptual misconception","compare two experimental setups","infer a property from indirect evidence"],
+  Numerical:["solve an inverse problem from observations","combine two relevant principles","determine an unknown constraint or threshold","interpret a plot or data table","compare two distinct scenarios quantitatively","reason about a nonstandard arrangement","derive a ratio from simultaneous conditions","calculate an intermediate result then infer another quantity","use limiting conditions or piecewise cases","find an unknown from consistency conditions","analyze an experimental measurement","apply a relevant relation to a new physical or mathematical context"],
+  Mixed:["use numerical evidence to assess a claim","interpret data then predict a conceptual consequence","compare two cases and calculate a discriminating quantity","test which assumption is consistent with computed results","connect a diagram with a calculated implication","identify an error in reasoning through calculation","infer the governing concept from measured quantities","predict a qualitative change from a quantitative constraint","evaluate an assertion and its numerical consequence","reason about a boundary case and compute a result","select a model consistent with a numerical observation","compare two proposed methods and compute the result"]
+};
+function qualityKey(subject,allowed,type,model) {
+  return subject+"|"+(allowed.length===1?allowed[0]:"*")+"|"+type+"|"+model;
+}
+function quality(subject,allowed,type,model) {
+  const v=modelQuality.get(qualityKey(subject,allowed,type,model));
+  return v&&Date.now()-v.time<180000?v.score:0.55;
+}
+function markQuality(subject,allowed,type,model,score) {
+  const k=qualityKey(subject,allowed,type,model);
+  if(modelQuality.size>400)modelQuality.clear();
+  modelQuality.set(k,{score:0.25*quality(subject,allowed,type,model)+0.75*score,time:Date.now()});
+}
+
 async function generateBatch({
   subject,
   allowed,
@@ -495,9 +534,11 @@ async function generateBatch({
   const accepted = [];
   let lastError = "No valid response";
 
-  const approaches=["interpret data and infer a hidden quantity","compare two conditions or reverse a standard task","combine two distinct principles in an application","test limits, units and physical consistency","analyze a measurement or experimental observation","reason from a constraint or counterexample"];
+  const approaches=lenses[type];
+  const feedback=[];
+  let quotaFailure=false, temporaryFailure=false, anyResponse=false;
   const ready = models.filter(m => (cooldown.get(m)||0) <= Date.now());
-  if (ready.includes(lastGoodModel)) { ready.splice(ready.indexOf(lastGoodModel),1); ready.unshift(lastGoodModel); }
+  ready.sort((a,b)=>quality(subject,allowed,type,b)-quality(subject,allowed,type,a));
   // Cooldowns are best-effort and local to a warm function instance.
   const candidates=ready.length ? ready : models.filter(m=>(cooldown.get(m)||0)-Date.now()<30000).sort((a,b)=>cooldown.get(a)-cooldown.get(b)).slice(0,1);
   if(!candidates.length) throw Error("Provider temporarily busy. Retry shortly.");
@@ -508,11 +549,11 @@ async function generateBatch({
 
     if (remainingTime < 3500) break;
 
-    const need = count - accepted.length;
+    const need = count+extra - accepted.length;
 
     if (need <= 0) break;
 
-    const requested = Math.min(need + extra + (need<=2?2:1), 8);
+    const requested = Math.min(need + (need<=2?3:2), 9);
     const chapterMap = allowed.map(
       (name, i) => ({
         id: i + 1,
@@ -554,19 +595,14 @@ Provide at least five useful solution steps.
 Explain why the other options are wrong.
 
 Use distinct concepts and solution methods. Each pattern must describe the specific reasoning task, not just the chapter or formula. Vary the unknown quantity, reasoning direction, constraints and conceptual application. Avoid near-identical templates.
-Favor this reasoning style when appropriate to the category, varying the actual task within the batch: ${approaches[(sequence+attempt-1)%approaches.length]}.
+Choose different underrepresented syllabus subtopics and specific tasks before writing the questions. Do not repeat the same solution path with changed values, notation or wording. A broad concept can recur only when the task and reasoning are genuinely different. For each question use a different relevant reasoning lens, choosing from these suggestions: ${Array.from({length:5},(_,i)=>approaches[(sequence*3+attempt*2+i)%approaches.length]).join(" | ")}.
+Stay inside the allowed CUET chapters and difficulty. If a suggested lens does not fit, use another rather than going beyond the syllabus.
 Variation seed: ${crypto.randomBytes(4).toString("hex")}
 Do not merely change numerical values.
 
-Avoid these previous questions and patterns:
-${JSON.stringify(
-  [...history, ...accepted]
-    .slice(-55)
-    .map(q => ({
-      q: q.q.slice(0,110),
-      pattern: String(q.pattern||"").slice(0,90)
-    }))
-)}
+The following compact catalogue lists previous reasoning tasks to EXCLUDE. # stands for any number. Never regenerate these tasks even with different numbers or phrasing. The latest stems are included for context. Use unexplored combinations of concepts, constraints and question formats instead.
+${noveltyBrief([...history,...accepted],allowed)}
+${feedback.length?"Previous attempt collided with these tasks. Choose completely different tasks: "+JSON.stringify(feedback.slice(-18)):""}
 
 Return JSON only, using this exact structure:
 
@@ -612,13 +648,13 @@ Generate exactly ${requested} questions.
             }],
             generationConfig: {
               responseMimeType: "application/json",
-              temperature: 0.65,
-              maxOutputTokens: 8192
+              temperature: 0.9,
+              maxOutputTokens: 10240
             }
           }),
           signal: AbortSignal.timeout(
             Math.min(
-              need<=2?10000:14500,
+              need<=2?10500:13500,
               remainingTime - 2000
             )
           )
@@ -636,6 +672,8 @@ Generate exactly ${requested} questions.
             .slice(0, 350);
 
         console.warn(model, lastError);
+        if(res.status===429)quotaFailure=true;
+        if(res.status===503||res.status>=500)temporaryFailure=true;
         if ([429,503,404].includes(res.status)) cooldown.set(model,Date.now()+(res.status===429?300000:res.status===404?600000:12000));
 
         if ([401, 403].includes(res.status)) {
@@ -657,10 +695,12 @@ Generate exactly ${requested} questions.
 
       const raw = parseQuestions(output);
 
+      anyResponse=true;
       const rejected = {};
+      const before=accepted.length;
 
       for (const item of raw) {
-        if (accepted.length >= count+extra) break;
+        if (accepted.length >= count+extra+2) break;
 
         try {
           const q = normalize(
@@ -672,9 +712,10 @@ Generate exactly ${requested} questions.
           const duplicate = [
             ...history,
             ...accepted
-          ].some(old => duplicateQuestion(old,q));
+          ].find(old => duplicateQuestion(old,q));
 
           if (duplicate) {
+            feedback.push(String(duplicate.pattern||duplicate.q||"").slice(0,150));
             throw Error("Duplicate question or pattern");
           }
 
@@ -699,8 +740,11 @@ Generate exactly ${requested} questions.
         lastError
       );
 
-      // Return useful partial results now; the client retains them and requests the remainder.
-      if (accepted.length) { lastGoodModel=model; break; }
+      const gained=accepted.length-before;
+      markQuality(subject,allowed,type,model,Math.min(1,gained/Math.max(1,need)));
+      // Return partial successes rather than discard them, but try another
+      // model if the useful yield is small and enough time remains.
+      if (accepted.length>=count+extra || (accepted.length && deadline-Date.now()<9000)) break;
 
     } catch (err) {
       lastError = String(err.message)
@@ -709,14 +753,14 @@ Generate exactly ${requested} questions.
 
       console.warn(model, lastError);
       cooldown.set(model,Date.now()+10000);
-      if(lastGoodModel===model) lastGoodModel=null;
+      temporaryFailure=true;
     }
   }
 
   if (!accepted.length) {
-    throw Error(
-      "Generation failed: " + lastError
-    );
+    if(quotaFailure&&!temporaryFailure&&!anyResponse) throw Error("HTTP 429: available Gemini model quota exhausted.");
+    if(temporaryFailure) throw Error("Provider temporarily busy. "+lastError);
+    throw Error("Generation failed: "+lastError);
   }
 
   return accepted;
@@ -776,48 +820,105 @@ exports.handler = async event => {
     const db = getDB();
 
     const collection = db.collection("forgeQuestions");
-    const snapshot = await (allowed.length === 1
-      ? collection.where("c", "==", allowed[0])
-      : collection.where("subject", "==", subject)).get();
-
-    const history = snapshot.docs
-      .map(d => d.data())
-      .filter(q => q.subject === subject && allowed.includes(q.c))
+    const reserve = db.collection("forgeReserveV48");
+    const bucket=hash(JSON.stringify([subject,chapter,level,type]));
+    const extra=Number.isInteger(body.extra)?Math.max(0,Math.min(2,body.extra)):0;
+    const desired=count+extra;
+    const [snapshot,pool]=await Promise.all([
+      (allowed.length===1?collection.where("c","==",allowed[0]):collection.where("subject","==",subject)).get(),
+      reserve.where("bucket","==",bucket).limit(12).get().catch(err=>{
+        console.warn(VERSION,"reserve read unavailable",err.code||"error");
+        return {docs:[]};
+      })
+    ]);
+    const history=snapshot.docs.map(d=>d.data())
+      .filter(q=>q.subject===subject&&allowed.includes(q.c)&&typeof q.q==="string")
       .sort((a,b)=>(a.created?.seconds||0)-(b.created?.seconds||0))
-      .map(q => ({
-        q: q.q,
-        c: q.c,
-        pattern: q.pattern
-      }));
-
-    console.log(VERSION,"history read ms",Date.now()-started,"records",history.length);
-    const questions = await generateBatch({
-      subject,
-      allowed,
-      level,
-      type,
-      count,
-      history,
-      extra:Number.isInteger(body.extra)?Math.max(0,Math.min(2,body.extra)):0,
-      sequence:Number.isSafeInteger(body.sequence)&&body.sequence>=0?body.sequence%6:0,
-      deadline
-    });
-
-    const saved = await Promise.all(questions.map(async q => {
-      try {
-        await db.collection("forgeQuestions").doc(hash(norm(q.q))).create({
-          subject, c:q.c, q:q.q, pattern:q.pattern,
+      .map(q=>({q:q.q,c:q.c,pattern:q.pattern}));
+    console.log(VERSION,"history read ms",Date.now()-started,"records",history.length,"reserve",pool.docs.length);
+    const delivered=[];
+    async function claim(q){
+      try{
+        await collection.doc(hash(norm(q.q))).create({
+          subject,c:q.c,q:q.q,pattern:q.pattern,type,level,
           created:FieldValue.serverTimestamp()
         });
-        return q;
-      } catch(err) {
-        if (err.code === 6 || err.code === "already-exists") return null;
+        return true;
+      }catch(err){
+        if(err.code===6||err.code==="already-exists")return false;
         throw err;
       }
-    }));
-    const delivered = saved.filter(Boolean);
-    console.log(VERSION,"total ms",Date.now()-started,"delivered",delivered.length);
-    if (!delivered.length) return reply(422,{error:"Concurrent duplicate questions. Retry remaining batch."});
+    }
+    const remove=async ref=>{
+      try{await ref.delete()}catch(err){console.warn(VERSION,"reserve cleanup",err.code||"error")}
+    };
+    // A reserve question has never been delivered. Claim it through the
+    // same history collection, so concurrent callers cannot use the same stem.
+    const available=[], stale=[];
+    for(const doc of pool.docs){
+      const data=doc.data();
+      let q;
+      try{
+        if(data.bucket!==bucket||data.subject!==subject||data.level!==level||
+           data.type!==type||!allowed.includes(data.question?.c)||data.question?.type!==type)throw Error("Invalid reserve scope");
+        q=normalize(data.question,allowed,type);
+      }catch{stale.push(doc.ref);continue}
+      if(history.some(old=>duplicateQuestion(old,q))){stale.push(doc.ref);continue}
+      if(available.some(old=>duplicateQuestion(old.q,q)))continue;
+      available.push({q,ref:doc.ref});
+    }
+    // Claim a few reserve items in parallel. Exact-document creates are
+    // atomic; any lost race is simply filled by another unused question.
+    while(delivered.length<desired&&available.length&&Date.now()<deadline-3500){
+      const chunk=available.splice(0,desired-delivered.length);
+      const results=await Promise.all(chunk.map(async ({q,ref})=>{
+        const won=await claim(q);return {q,ref,won};
+      }));
+      for(const {q,ref,won} of results){
+        if(won){delivered.push(q);history.push(q)}
+        stale.push(ref);
+      }
+    }
+    if(stale.length)await Promise.all(stale.map(remove));
+    const reserveHits=delivered.length;
+    if(delivered.length<desired){
+      let generated=[];
+      let failure;
+      try{
+        generated=await generateBatch({
+          subject,allowed,level,type,count:desired-delivered.length,extra:0,history:[...history,...available.map(x=>x.q)],
+          sequence:Number.isSafeInteger(body.sequence)&&body.sequence>=0?body.sequence%997:0,
+          deadline:deadline-1200
+        });
+      }catch(err){failure=err}
+      if(failure&&!delivered.length)throw failure;
+      if(failure)console.warn(VERSION,"returning reserve partial",failure.message);
+      const candidates=[];
+      // The generator checked all candidates against history and one another.
+      // Commit the requested distinct candidates concurrently to avoid one
+      // Firestore round trip per question.
+      const pending=generated.filter(q=>!history.some(old=>duplicateQuestion(old,q)));
+      while(delivered.length<desired&&pending.length&&Date.now()<deadline-500){
+        const chunk=pending.splice(0,desired-delivered.length);
+        const results=await Promise.all(chunk.map(async q=>await claim(q)?q:null));
+        delivered.push(...results.filter(Boolean));history.push(...results.filter(Boolean));
+      }
+      candidates.push(...pending.filter(q=>!history.some(old=>duplicateQuestion(old,q))));
+      // Save only surplus from calls that were already necessary. No
+      // background AI requests, no new paid service, no history reset.
+      const capacity=Math.max(0,12-pool.docs.length+reserveHits);
+      if(Date.now()<deadline-1500&&capacity){
+        await Promise.all(candidates.slice(0,Math.min(2,capacity)).map(async q=>{
+          try{
+            await reserve.doc(hash(bucket+"|"+norm(q.q))).create({
+              bucket,subject,level,type,question:q,created:FieldValue.serverTimestamp()
+            });
+          }catch(err){if(err.code!==6&&err.code!=="already-exists")console.warn(VERSION,"reserve write",err.code||"error")}
+        }));
+      }
+    }
+    console.log(VERSION,"total ms",Date.now()-started,"delivered",delivered.length,"reserve hits",reserveHits);
+    if(!delivered.length)return reply(422,{error:"No unused questions passed validation. Resume preparation."});
     return reply(200,{questions:delivered});
 
   } catch (err) {
@@ -826,7 +927,7 @@ exports.handler = async event => {
       err.message
     );
 
-    return reply(/HTTP 503|temporarily busy|timeout|aborted/i.test(err.message) ? 503 : 422, {
+    return reply(/^HTTP 429/i.test(err.message)?429:/HTTP 503|temporarily busy|timeout|aborted/i.test(err.message)?503:422, {
       error: err.message
     });
   }

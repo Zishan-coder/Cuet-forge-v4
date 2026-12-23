@@ -12,10 +12,11 @@ const {
 
 const chapters = require("../../chapters.json");
 
-const VERSION = "forge-batch-v46-r1";
+const VERSION = "forge-batch-v47-r1";
 const optionKey = s => String(s ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
 
 const cooldown = new Map();
+let lastGoodModel = null;
 const TYPES = ["Theory", "Numerical", "Mixed"];
 
 const reply = (statusCode, data) => ({
@@ -496,6 +497,7 @@ async function generateBatch({
 
   const approaches=["interpret data and infer a hidden quantity","compare two conditions or reverse a standard task","combine two distinct principles in an application","test limits, units and physical consistency","analyze a measurement or experimental observation","reason from a constraint or counterexample"];
   const ready = models.filter(m => (cooldown.get(m)||0) <= Date.now());
+  if (ready.includes(lastGoodModel)) { ready.splice(ready.indexOf(lastGoodModel),1); ready.unshift(lastGoodModel); }
   // Cooldowns are best-effort and local to a warm function instance.
   const candidates=ready.length ? ready : models.filter(m=>(cooldown.get(m)||0)-Date.now()<30000).sort((a,b)=>cooldown.get(a)-cooldown.get(b)).slice(0,1);
   if(!candidates.length) throw Error("Provider temporarily busy. Retry shortly.");
@@ -510,7 +512,7 @@ async function generateBatch({
 
     if (need <= 0) break;
 
-    const requested = Math.min(need + (need<=2?3:2), 7);
+    const requested = Math.min(need + extra + (need<=2?2:1), 8);
     const chapterMap = allowed.map(
       (name, i) => ({
         id: i + 1,
@@ -616,7 +618,7 @@ Generate exactly ${requested} questions.
           }),
           signal: AbortSignal.timeout(
             Math.min(
-              need<=2?7800:11300,
+              need<=2?10000:14500,
               remainingTime - 2000
             )
           )
@@ -698,7 +700,7 @@ Generate exactly ${requested} questions.
       );
 
       // Return useful partial results now; the client retains them and requests the remainder.
-      if (accepted.length) break;
+      if (accepted.length) { lastGoodModel=model; break; }
 
     } catch (err) {
       lastError = String(err.message)
@@ -707,6 +709,7 @@ Generate exactly ${requested} questions.
 
       console.warn(model, lastError);
       cooldown.set(model,Date.now()+10000);
+      if(lastGoodModel===model) lastGoodModel=null;
     }
   }
 
@@ -772,14 +775,14 @@ exports.handler = async event => {
 
     const db = getDB();
 
-    const snapshot = await db
-      .collection("forgeQuestions")
-      .where("subject", "==", subject)
-      .get();
+    const collection = db.collection("forgeQuestions");
+    const snapshot = await (allowed.length === 1
+      ? collection.where("c", "==", allowed[0])
+      : collection.where("subject", "==", subject)).get();
 
     const history = snapshot.docs
       .map(d => d.data())
-      .filter(q => allowed.includes(q.c))
+      .filter(q => q.subject === subject && allowed.includes(q.c))
       .sort((a,b)=>(a.created?.seconds||0)-(b.created?.seconds||0))
       .map(q => ({
         q: q.q,
@@ -823,7 +826,7 @@ exports.handler = async event => {
       err.message
     );
 
-    return reply(422, {
+    return reply(/HTTP 503|temporarily busy|timeout|aborted/i.test(err.message) ? 503 : 422, {
       error: err.message
     });
   }

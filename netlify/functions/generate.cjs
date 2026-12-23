@@ -12,7 +12,7 @@ const {
 
 const chapters = require("../../chapters.json");
 
-const VERSION = "forge-batch-v48-r1";
+const VERSION = "forge-batch-v49-r1";
 const optionKey = s => String(s ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
 
 const cooldown = new Map();
@@ -199,6 +199,10 @@ function resolveChapter(q, allowed) {
 }
 
 // V4.3: bounded declarative visuals; never accept HTML, SVG markup or image URLs.
+
+function needsFigure(s){
+ return /\bfig(?:ure)?s?\b|\b(?:shown|given|following|above|below|adjacent|accompanying|depicted|refer to|see|from the|in the)\s+(?:(?:the|a|given|following|shown|labelled|chemical|molecular|structural|organic|circuit|reaction|provided|adjacent|displayed|energy|potential|electric|line|schematic)\s+){0,3}(?:diagrams?|graphs?|plots?|images?|illustrations?|structures?|circuits?|schematics?|drawings?|charts?|curves?|tables?|setups?)\b|\b(?:diagram|graph|plot|image|structure|circuit|curve|table|compound|molecule|setup|reaction|arrangement|species)\s+(?:is\s+)?(?:shown|below|above|depicted|illustrated|drawn|displayed|represented here)|\bas (?:shown|depicted|illustrated)\b/i.test(s);
+}
 function validateVisual(v) {
   const bad = () => { throw Error("Invalid question visual"); };
   const label = (s,n=60) => typeof s === "string" && s.trim().length>0 && s.length<=n;
@@ -207,6 +211,25 @@ function validateVisual(v) {
   const palette = ["blue","red","green","black","gray"];
   const color = c => c===undefined || palette.includes(c);
   if (!v || !label(v.title,100)) bad();
+  if(v.kind==="molecule"){
+    const a=v.atoms,b=v.bonds;
+    if(!Array.isArray(a)||a.length<2||a.length>24||!Array.isArray(b)||!b.length||b.length>32)bad();
+    const seen=new Set(),links=a.map(()=>[]);
+    a.forEach((p,i)=>{
+      if(!Array.isArray(p)||p.length!==3||!label(p[0],7)||!point(p.slice(1),28,332,18,222))bad();
+      for(const t of a.slice(0,i))if(Math.hypot(t[1]-p[1],t[2]-p[2])<36)bad();
+    });
+    for(const edge of b){
+      if(!Array.isArray(edge)||edge.length!==3||!edge.every(Number.isInteger))bad();
+      const [i,j,k]=edge,key=[i,j].sort().join(",");
+      if(!a[i]||!a[j]||i===j||k<1||k>3||seen.has(key))bad();
+      seen.add(key);links[i].push(j);links[j].push(i);
+    }
+    const reached=new Set([0]);for(const i of reached)for(const j of links[i])reached.add(j);
+    if(reached.size!==a.length)bad();
+    return v;
+  }
+
   if (v.kind==="plot") {
     const axis = a => Array.isArray(a) && a.length===3 && a.every(num) && a[1]>a[0] && a[2]>0 && (a[1]-a[0])/a[2]>=1 && (a[1]-a[0])/a[2]<=12.000001;
     if (!axis(v.x) || !axis(v.y) || !label(v.xLabel) || !label(v.yLabel) ||
@@ -375,12 +398,14 @@ function normalize(q, allowed, type) {
       .filter(Boolean);
   }
 
-  if (
-    steps.length < 3 ||
-    steps.join(" ").length < 80
-  ) {
-    throw Error("Incomplete solution");
-  }
+
+  steps=steps.map(s=>s.replace(/^\s*(?:\*\*)?(?:step\s*\d+|given|to find|formula|solution|explanation)\s*[:.\-–)]\s*(?:\*\*)?\s*/i,"").trim());
+  if(!steps.every(Boolean)||steps.some(s=>/\boption\s+[A-D]\b/i.test(s)))throw Error("Unclear or option-dependent solution");
+  if(type==="Theory"){
+    if(steps.length<1||steps.length>3||steps.join(" ").length<20||steps.join(" ").length>480)throw Error("Invalid short explanation");
+  }else if(steps.length<4||steps.length>8||steps.some(s=>s.length>220)||steps.join(" ").length>900)throw Error("Invalid worked solution");
+  if(!str(q.finalAnswer)||optionKey(q.finalAnswer)!==optionKey(correct))throw Error("Answer key and final result disagree");
+
 
   const pattern = text(
     q.pattern ??
@@ -394,6 +419,7 @@ function normalize(q, allowed, type) {
   }
 
   const result = {
+    format49:true,finalAnswer:correct,
     q: stem,
     c: chapter,
     type,
@@ -436,6 +462,7 @@ function normalize(q, allowed, type) {
     };
   }
 
+  if (!result.visual && !result.graph && needsFigure(stem))throw Error("Missing figure");
   if (!result.visual && !result.graph && /(?:as shown (?:below|in the (?:figure|diagram|graph|circuit))|(?:given|following|shown|above|below) (?:figure|diagram|graph|circuit)|(?:figure|diagram|graph|circuit) (?:shown|below|above))/i.test(stem)) {
     throw Error("Question refers to a missing visual");
   }
@@ -519,7 +546,7 @@ async function generateBatch({
   type,
   count,
   history,
-  extra=0, sequence=0,
+  extra=0, sequence=0, wantVisual=false,
   deadline
 }) {
   const key = process.env.GEMINI_API_KEY.trim();
@@ -582,7 +609,11 @@ Write proper scientific units.
 Avoid formula hints in question wording.
 Every question must be self-contained, including any supplied visual.
 Use genuine visual interpretation questions whenever relevant, especially graphs in Maths, motion/electricity/optics diagrams in Physics, and molecular geometry, bonding and reaction graphs in Chemistry. Aim for one or more visual questions in a batch when appropriate to the chapter and category. Do not force a graphic onto a purely textual question. The visual must contain necessary data, not reveal the answer. Never refer to a missing visual.
-Optional "visual" field, omitted for text questions. Two supported formats:
+${wantVisual?'Make the FIRST question depend on a visual. Include the matching visual object. For molecular chemistry prefer a structural formula. For other chapters use a relevant plot, experimental schematic or geometric diagram.':'Include a visual when it improves the question.'}
+Never refer to an absent figure, Fig., table, scheme or structure. Do not refer to visuals in answer choices. For text-only items describe everything explicitly.
+Three supported visual formats. Omit visual for text-only items.
+Molecule: {"kind":"molecule","title":"Compound X","atoms":[["CH₃",55,135],["C",165,135],["O",165,55],["OH",270,135]],"bonds":[[0,1,1],[1,2,2],[1,3,1]]}
+Use atom or condensed group labels with hydrogens, up to 7 characters. Each entry is [label,x,y], x 28..332, y 18..222. Leave at least 60 pixels between centers. Bonds are [zero-based atom index,zero-based atom index,order 1/2/3]. Draw one connected structure with accurate valences and explicit bonds. Use diagram for complex geometries. Never put the answer in the title.
 Plot: {"kind":"plot","title":"Velocity against time","xLabel":"Time (s)","yLabel":"Velocity (m/s)","x":[0,6,2],"y":[-4,8,4],"series":[{"mode":"line","points":[[0,0],[2,4],[6,8]]}]}
 x and y are [minimum,maximum,tick interval], max 12 intervals each. Points are actual data coordinates, within these ranges. Series mode: line, dash, points, or area (filled polygon). Use labels for each series if multiple. Optional color: blue, red, green, black, gray. Plot enough samples for curves; align all values, labels and correct answer.
 Diagram: {"kind":"diagram","title":"Two nodes connected by a resistor","items":[{"kind":"resistor","a":[40,100],"b":[320,100]},{"kind":"text","at":[180,82],"text":"4 Ω"}]}
@@ -591,8 +622,8 @@ Diagram coordinates use a 360 × 240 canvas with y increasing downward. Items: l
 Use exactly four distinct answer options.
 Only one option may be correct.
 Solve each question carefully.
-Provide at least five useful solution steps.
-Explain why the other options are wrong.
+Solve first. Copy the exact resulting option TEXT into finalAnswer and its original letter into correct. Independently check the calculation, sign, units and assumptions. If ambiguous, replace the question. Never mention option letters or step numbers in explanations. Do not discuss distractors.
+${type==="Theory"?"Write exactly 3 brief natural sentences in steps, one sentence per string. Explain the reasoning in plain words in under 55 words total.":"steps is an ordered array. First string lists the given data with units, second names the unknown, third is the formula or principle, remaining 1–5 strings show substitution, calculation and conclusion line by line. No headings. Keep each line short. For Mixed include the conceptual reason."}
 
 Use distinct concepts and solution methods. Each pattern must describe the specific reasoning task, not just the chapter or formula. Vary the unknown quantity, reasoning direction, constraints and conceptual application. Avoid near-identical templates.
 Choose different underrepresented syllabus subtopics and specific tasks before writing the questions. Do not repeat the same solution path with changed values, notation or wording. A broad concept can recur only when the task and reasoning are genuinely different. For each question use a different relevant reasoning lens, choosing from these suggestions: ${Array.from({length:5},(_,i)=>approaches[(sequence*3+attempt*2+i)%approaches.length]).join(" | ")}.
@@ -614,13 +645,8 @@ Return JSON only, using this exact structure:
       "pattern": "Specific underlying conceptual task",
       "opts": ["Option one", "Option two", "Option three", "Option four"],
       "correct": "A",
-      "steps": [
-        "Explain the principle",
-        "Explain the method",
-        "Apply the given information",
-        "Derive the answer",
-        "Explain the incorrect alternatives"
-      ]
+      "finalAnswer": "Option one",
+      "steps": ${JSON.stringify(type==="Theory"?["Principle","Application","Conclusion"]:["Data","Unknown","Formula","Substitution","Result"])}
     }
   ]
 }
@@ -699,6 +725,7 @@ Generate exactly ${requested} questions.
       const rejected = {};
       const before=accepted.length;
 
+      if(wantVisual)raw.sort((a,b)=>Number(!!b?.visual)-Number(!!a?.visual));
       for (const item of raw) {
         if (accepted.length >= count+extra+2) break;
 
@@ -820,7 +847,7 @@ exports.handler = async event => {
     const db = getDB();
 
     const collection = db.collection("forgeQuestions");
-    const reserve = db.collection("forgeReserveV48");
+    const reserve = db.collection("forgeReserveV49");
     const bucket=hash(JSON.stringify([subject,chapter,level,type]));
     const extra=Number.isInteger(body.extra)?Math.max(0,Math.min(2,body.extra)):0;
     const desired=count+extra;
@@ -886,7 +913,7 @@ exports.handler = async event => {
       let failure;
       try{
         generated=await generateBatch({
-          subject,allowed,level,type,count:desired-delivered.length,extra:0,history:[...history,...available.map(x=>x.q)],
+          subject,allowed,level,type,wantVisual:body.wantVisual===true&&!delivered.some(q=>q.visual),count:desired-delivered.length,extra:0,history:[...history,...available.map(x=>x.q)],
           sequence:Number.isSafeInteger(body.sequence)&&body.sequence>=0?body.sequence%997:0,
           deadline:deadline-1200
         });

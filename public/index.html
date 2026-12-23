@@ -964,9 +964,9 @@ async function requestBatch(type, count, signal, extra=0, sequence=0, budget=260
     }
 
     if (!response.ok) {
-      throw Error(
-        data.error || "HTTP " + response.status
-      );
+      const error=Error(data.error||"HTTP "+response.status);
+      error.status=response.status;
+      throw error;
     }
 
     if (
@@ -1090,14 +1090,20 @@ async function resumePreparation() {
     const errors={Theory:0,Numerical:0,Mixed:0};
     const until={Theory:0,Numerical:0,Mixed:0};
     const reasons={};
-    let fatal="", sequence=0;
+    let fatal="", sequence=Math.floor(Math.random()*997);
     const started=Date.now();
-    const stopAt=started+65000;
+    const stopAt=started+60000;
     const free=t=>targets[t]-countType(t)-reserved[t];
     async function worker(){
       while(!fatal&&!signal.aborted){
         const open=kinds.filter(t=>free(t)>0&&errors[t]<5);
-        if(!open.length||Date.now()>=stopAt-3500)return;
+        if(Date.now()>=stopAt-3500)return;
+        if(!open.length){
+          // A worker that owns slots may return a partial batch. Remain
+          // available to fill them instead of leaving a single serial tail.
+          if(kinds.some(t=>reserved[t]>0&&countType(t)<targets[t])){await delay(150);continue;}
+          return;
+        }
         const now=Date.now();
         const type=open.filter(t=>until[t]<=now).sort((a,b)=>reserved[a]-reserved[b]||free(b)-free(a))[0];
         if(!type){
@@ -1105,7 +1111,7 @@ async function resumePreparation() {
           continue;
         }
         const count=Math.min(free(type),5);
-        const extra=Math.min(2,free(type)-count);
+        const extra=0;
         reserved[type]+=count+extra;
         try {
           const batch=await requestBatch(type,count,signal,extra,sequence++,stopAt-Date.now());
@@ -1126,7 +1132,7 @@ async function resumePreparation() {
           if(signal.aborted)return;
           const message=err.message||'Request failed';
           reasons[type]=message;
-          if(/configuration|environment variable|firebase service account|invalid chapter selection|HTTP (401|403|429)/i.test(message)){
+          if([401,403,429].includes(err.status)||/configuration|environment variable|firebase service account|invalid chapter selection/i.test(message)||/^HTTP (401|403|429)(?:\s|:|$)/i.test(message)){
             fatal=message;return;
           }
           const tries=++errors[type];

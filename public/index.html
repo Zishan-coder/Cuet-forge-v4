@@ -914,7 +914,7 @@ function showFailure(message) {
   `;
 }
 
-async function requestBatch(type, count, signal, extra=0, sequence=0) {
+async function requestBatch(type, count, signal, extra=0, sequence=0, budget=26000) {
 
   const controller = new AbortController();
 
@@ -926,7 +926,7 @@ async function requestBatch(type, count, signal, extra=0, sequence=0) {
 
   const timeout = setTimeout(
     () => controller.abort(),
-    35000
+    Math.min(26000,budget)
   );
 
   try {
@@ -1092,22 +1092,23 @@ async function resumePreparation() {
     const reasons={};
     let fatal="", sequence=0;
     const started=Date.now();
+    const stopAt=started+65000;
     const free=t=>targets[t]-countType(t)-reserved[t];
     async function worker(){
       while(!fatal&&!signal.aborted){
         const open=kinds.filter(t=>free(t)>0&&errors[t]<5);
-        if(!open.length||Date.now()-started>=75000)return;
+        if(!open.length||Date.now()>=stopAt-3500)return;
         const now=Date.now();
         const type=open.filter(t=>until[t]<=now).sort((a,b)=>reserved[a]-reserved[b]||free(b)-free(a))[0];
         if(!type){
           await delay(Math.min(400,Math.max(10,Math.min(...open.map(t=>until[t]))-now)));
           continue;
         }
-        const count=Math.min(free(type),errors[type]?3:5);
+        const count=Math.min(free(type),5);
         const extra=Math.min(2,free(type)-count);
         reserved[type]+=count+extra;
         try {
-          const batch=await requestBatch(type,count,signal,extra,sequence++);
+          const batch=await requestBatch(type,count,signal,extra,sequence++,stopAt-Date.now());
           if(signal.aborted)return;
           let added=0;
           for(const q of batch){
@@ -1129,7 +1130,7 @@ async function resumePreparation() {
             fatal=message;return;
           }
           const tries=++errors[type];
-          until[type]=Date.now()+Math.min(6000,850*2**(tries-1))+Math.floor(Math.random()*400);
+          until[type]=Date.now()+Math.min(4000,1000*2**(tries-1))+Math.floor(Math.random()*400);
           progress('Retrying missing '+type.toLowerCase()+' questions · keeping completed questions');
         }finally{reserved[type]-=count+extra;}
       }

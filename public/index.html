@@ -737,7 +737,7 @@ function discardPreparation() {
 }
 
 function validQuestion(q, type) {
-  if(q?.format49 && needsFigure(q.q)&&!q.visual&&!q.graph)return false;
+  if(q?.format49 && !q.diagramId && !q.physicsText && needsFigure(q.q)&&!q.visual&&!q.graph)return false;
   if (q?.visual != null) { try { validateVisual(q.visual); } catch { return false; } }
   return q &&
     typeof q.q === "string" &&
@@ -991,7 +991,7 @@ async function requestBatch(type, count, signal, extra=0, sequence=0, budget=260
           chapter: preparation.chapter,
           level: preparation.level,
           type, extra, sequence,
-          wantVisual: !preparation.questions.some(q=>q.visual||q.graph),
+          wantVisual: preparation.subject!=="Physics"&&!preparation.questions.some(q=>q.visual||q.graph),
           count
         }),
         signal: controller.signal,
@@ -1382,7 +1382,90 @@ function renderVisual(v) {
   return `<figure class="question-visual"><svg viewBox="0 0 360 250" role="img" aria-label="${esc(v.title)}" xmlns="http://www.w3.org/2000/svg"><g stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${drawing}</g></svg>${legend?'<div class="visual-legend">'+legend+'</div>':''}<figcaption>${esc(v.title)}${v.kind==="diagram"?' · schematic':''}</figcaption></figure>`;
 }
 
-function diagram(q) {
+// Edge-on section of the equatorial plane. No inferred force, torque or polarity for the test dipole.
+function dipoleSketch(stem){
+ const s=String(stem).toLowerCase().replace(/\s+/g,' ');
+ if(!/equal and opposite (?:point )?charges/.test(s)||!s.includes("test dipole")||
+    !/equatorial (plane|line)/.test(s)||! /\bparallel to the (?:source )?dipole axis/.test(s)||
+    /anti[- ]?parallel|perpendicular|inclined|rotated|degrees?|°|\d|left|right|opposite direction|same direction|points? (?:along|toward)|at the (?:centre|center|midpoint)/.test(s)) return null;
+ const items=[];
+ const line=(a,b,color="gray",kind="line")=>items.push({kind,a,b,color});
+ const label=(x,y,text,color="black")=>items.push({kind:"text",at:[x,y],text,color});
+ const circle=(x,y,r,color)=>items.push({kind:"circle",at:[x,y],r,color});
+ line([180,18],[180,192],"gray","dash");
+ label(263,21,"Equatorial plane","gray");
+ label(264,38,"(edge-on)","gray");
+ line([19,162],[45,162],"gray","dash");line([315,162],[341,162],"gray","dash");
+ line([77,162],[283,162],"black");
+ for(const [x,sign,c] of [[61,"−Q","blue"],[299,"+Q","red"]]){
+   circle(x,162,16,c);label(x,167,sign,c);
+ }
+ label(180,210,"Source dipole axis","gray");
+ label(166,184,"O","black");
+ label(89,69,"Test dipole","green");
+ line([134,65],[148,65],"green");
+ line([159,65],[201,65],"green");
+ circle(154,65,5,"green");circle(206,65,5,"green");
+ circle(180,65,2,"black");label(192,89,"P","green");
+ return {kind:"diagram",title:"Initial positions · test polarity unspecified",items};
+}
+const paperLinks={
+ P:"https://collegedunia.com/articles/e-1361-cuet-2024-physics-question-paper-set-a",
+ C:"https://www.resonance.ac.in/answer-key-solutions/cuet/2024/solutions/chemistry.pdf",
+ M:"https://www.resonance.ac.in/answer-key-solutions/cuet/2024/solutions/mathematics.pdf"
+};
+function sourceTag(q,reviewing){
+ const p=q.pyq;
+ if(!p||p.year!==2024||!Object.hasOwn(paperLinks,p.paper)||!Number.isInteger(p.no))return "";
+ const label="CUET 2024 · "+(p.original?"PYQ":"Adapted PYQ")+" · Q"+p.no;
+ return '<p style="margin:10px 0"><span class="tag">'+label+'</span>'+(reviewing?' <a target="_blank" rel="noopener noreferrer" href="'+paperLinks[p.paper]+'">View paper</a>':'')+'</p>';
+}
+const drawingRequests=new WeakMap();
+function diagram(q,reviewing=false){
+ const tag=sourceTag(q,reviewing);
+ if(subject!=="Physics")return tag+inlineDiagram(q);
+ const legacy=/test dipole/i.test(q.q)&&/equatorial/i.test(q.q)&&/parallel to the dipole axis/i.test(q.q);
+ if(!q.diagramId&&!q.visual&&!q.graph&&!legacy)return tag;
+ const i=qs.indexOf(q);
+ return tag+`<div style="margin:12px 0"><button class="wide" type="button" aria-expanded="false" onclick="toggleDiagram(this,${i})">See diagram</button><div aria-live="polite" hidden></div></div>`;
+}
+async function toggleDiagram(btn,i){
+ const q=qs[i],box=btn.nextElementSibling;
+ if(!q||btn.disabled)return;
+ if(!box.hidden&&btn.getAttribute("aria-expanded")==="true"){box.hidden=true;btn.textContent="See diagram";btn.setAttribute("aria-expanded","false");return}
+ box.textContent="";box.hidden=false;btn.setAttribute("aria-expanded","true");btn.disabled=true;btn.textContent="Drawing…";
+ try{
+  if(!q.visual&&!q.graph){
+    let task=drawingRequests.get(q);
+    if(!task){
+      task=(async()=>{
+        const local=dipoleSketch(q.q);
+        if(local)return local;
+        if(!q.diagramId)throw Error();
+        const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),21000);
+        try{
+          const response=await fetch("/.netlify/functions/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"diagram",id:q.diagramId}),signal:ctrl.signal});
+          if(!response.ok)throw Error();
+          return validateVisual((await response.json()).visual);
+        }finally{clearTimeout(timer)}
+      })();
+      drawingRequests.set(q,task);
+    }
+    try{q.visual=await task}finally{drawingRequests.delete(q)}
+    if(activeTest&&qs.includes(q))saveTest();
+  }
+  box.innerHTML=inlineDiagram(q);btn.textContent="Hide diagram";
+ }catch{
+  box.textContent="Diagram unavailable. You can still answer the question.";
+  btn.textContent="Retry diagram";btn.setAttribute("aria-expanded","false");
+  box.hidden=false;
+ }finally{btn.disabled=false}
+}
+function inlineDiagram(q) {
+  if(!q.visual&&!q.graph){
+    const sketch=dipoleSketch(q.q);
+    if(sketch)return renderVisual(sketch);
+  }
   if(q.visual) {
     try { return renderVisual(q.visual); }
     catch { return '<p role="status">This visual could not be displayed. Report this question rather than guessing.</p>'; }
@@ -1533,7 +1616,7 @@ function review(){
   app.innerHTML=`<span class="tag">Performance report</span><h1>Test complete.</h1><p>${esc(subject)} · ${esc(chapter)} · ${esc(level)}</p>
     <div class="panel grid"><div><small>Score</small><span class="metric">${5*c-w}/${qs.length*5}</span></div><div><small>Accuracy</small><span class="metric">${c+w?Math.round(100*c/(c+w)):0}%</span></div><div><small>Attempted</small><span class="metric">${c+w}/${qs.length}</span></div></div>
     <div class="panel"><h2>Review by result</h2><div class="grid">${[['Correct',c],['Wrong',w],['Skipped',s]].map(([f,n])=>`<button class="${f==='Correct'?'correct':f==='Wrong'?'wrong':'skip'}" onclick="setFilter('${f}')"><b>${n}</b><br>${f}</button>`).join('')}</div><p><button onclick="setFilter('All')">All questions</button></p><div class="palette">${qs.map((_,i)=>filter==='All'||status(i)===filter?`<button class="${status(i)==='Correct'?'correct':status(i)==='Wrong'?'wrong':'skip'}" style="${i===reviewIndex?'outline:2px solid #4338ca':''}" onclick="reviewIndex=${i};review()">${i+1}</button>`:'').join('')}</div></div>
-    ${q?`<div class="panel"><span class="tag">Question ${reviewIndex+1} · ${status(reviewIndex)}</span><h2>${esc(q.q)}</h2>${diagram(q)}${q.opts.map((o,i)=>`<div class="option ${o===q.correct?'correct':answers[reviewIndex]===i?'wrong':''}" style="padding:10px;border-radius:10px"><span class="letter">${String.fromCharCode(65+i)}</span>${esc(o)} ${o===q.correct?'✓':answers[reviewIndex]===i?'(Your answer)':''}</div>`).join('')}<p>Your answer: ${esc(q.opts[answers[reviewIndex]]??'Skipped')}</p>${solutionCard(q)}</div>`:'<div class="panel">No questions in this category.</div>'}
+    ${q?`<div class="panel"><span class="tag">Question ${reviewIndex+1} · ${status(reviewIndex)}</span><h2>${esc(q.q)}</h2>${diagram(q,true)}${q.opts.map((o,i)=>`<div class="option ${o===q.correct?'correct':answers[reviewIndex]===i?'wrong':''}" style="padding:10px;border-radius:10px"><span class="letter">${String.fromCharCode(65+i)}</span>${esc(o)} ${o===q.correct?'✓':answers[reviewIndex]===i?'(Your answer)':''}</div>`).join('')}<p>Your answer: ${esc(q.opts[answers[reviewIndex]]??'Skipped')}</p>${solutionCard(q)}</div>`:'<div class="panel">No questions in this category.</div>'}
     <button class="primary wide" onclick="home()">Start another test</button>`;
 }
 restoreTest();

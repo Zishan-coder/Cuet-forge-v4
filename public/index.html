@@ -1308,7 +1308,7 @@ function renderVisual(v) {
   const n=x=>Math.round(x*10000)/10000;
   const line=(a,b,c,extra="")=>`<line x1="${n(a[0])}" y1="${n(a[1])}" x2="${n(b[0])}" y2="${n(b[1])}" stroke="${c}" ${extra}/>`;
   const poly=(pts,c,tag="polyline",fill="none",extra="")=>`<${tag} points="${pts.map(p=>p.map(n).join(",")).join(" ")}" stroke="${c}" fill="${fill}" ${extra}/>`;
-  const txt=(p,s,c="#17233b",size=12,anchor="middle")=>`<text x="${n(p[0])}" y="${n(p[1])}" fill="${c}" stroke="none" font-size="${size}" text-anchor="${anchor}">${esc(s)}</text>`;
+  const txt=(p,s,c="#17233b",size=12,anchor="middle")=>`<text x="${n(p[0])}" y="${n(p[1])}" fill="${c}" stroke="none" font-size="${size}" text-anchor="${anchor}">${mathText(s)}</text>`;
   let drawing="", legend="";
   if(v.kind==="molecule"){
     for(const [i,j,k] of v.bonds){
@@ -1340,7 +1340,7 @@ function renderVisual(v) {
     if(v.x[0]<0&&v.x[1]>0) drawing+=line([X(0),T],[X(0),B],"#94a3b8");
     if(v.y[0]<0&&v.y[1]>0) drawing+=line([L,Y(0)],[R,Y(0)],"#94a3b8");
     drawing+=txt([(L+R)/2,237],v.xLabel);
-    drawing+=`<text transform="translate(13 ${(T+B)/2}) rotate(-90)" text-anchor="middle" font-size="12" fill="#17233b" stroke="none">${esc(v.yLabel)}</text>`;
+    drawing+=`<text transform="translate(13 ${(T+B)/2}) rotate(-90)" text-anchor="middle" font-size="12" fill="#17233b" stroke="none">${mathText(v.yLabel)}</text>`;
     for(const [i,s] of v.series.entries()){
       const c=ink(s.color,i), pts=s.points.map(([x,y])=>[X(x),Y(y)]);
       if(s.mode==="points") drawing+=pts.map(([x,y])=>`<circle cx="${n(x)}" cy="${n(y)}" r="3" fill="${c}"/>`).join("");
@@ -1379,7 +1379,7 @@ function renderVisual(v) {
       }
     }
   }
-  return `<figure class="question-visual"><svg viewBox="0 0 360 250" role="img" aria-label="${esc(v.title)}" xmlns="http://www.w3.org/2000/svg"><g stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${drawing}</g></svg>${legend?'<div class="visual-legend">'+legend+'</div>':''}<figcaption>${esc(v.title)}${v.kind==="diagram"?' · schematic':''}</figcaption></figure>`;
+  return `<figure class="question-visual"><svg viewBox="0 0 360 250" role="img" aria-label="${mathText(v.title)}" xmlns="http://www.w3.org/2000/svg"><g stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${drawing}</g></svg>${legend?'<div class="visual-legend">'+legend+'</div>':''}<figcaption>${mathText(v.title)}${v.kind==="diagram"?' · schematic':''}</figcaption></figure>`;
 }
 
 // Edge-on section of the equatorial plane. No inferred force, torque or polarity for the test dipole.
@@ -1414,6 +1414,48 @@ const paperLinks={
  C:"https://www.resonance.ac.in/answer-key-solutions/cuet/2024/solutions/chemistry.pdf",
  M:"https://www.resonance.ac.in/answer-key-solutions/cuet/2024/solutions/mathematics.pdf"
 };
+function notation(value){
+ const greek={alpha:"α",beta:"β",gamma:"γ",delta:"δ",epsilon:"ε",varepsilon:"ε",zeta:"ζ",eta:"η",theta:"θ",iota:"ι",kappa:"κ",lambda:"λ",mu:"μ",nu:"ν",xi:"ξ",pi:"π",rho:"ρ",sigma:"σ",tau:"τ",phi:"φ",varphi:"φ",chi:"χ",psi:"ψ",omega:"ω"};
+ const upper={Gamma:"Γ",Delta:"Δ",Theta:"Θ",Lambda:"Λ",Xi:"Ξ",Sigma:"Σ",Phi:"Φ",Psi:"Ψ",Omega:"Ω"};
+ const power=(s,sub=false)=>Array.from(s,c=>(sub?"₀₁₂₃₄₅₆₇₈₉₋₊":"⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺")["0123456789-+".indexOf(c)]).join("");
+ return String(value??"")
+ .replace(/\\(?:\(|\)|\[|\])/g,"")
+ .replace(/\\(?:mathrm|text|mathbf)\{([^{}]+)\}/g,"$1")
+ .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g,"($1)/($2)")
+ .replace(/\\sqrt\{([^{}]+)\}/g,"√($1)")
+ .replace(/\\(?:cdot|times|int|oint|infty|pm|leq|geq|approx|nabla)\b/g,x=>({cdot:"·",times:"×",int:"∫",oint:"∮",infty:"∞",pm:"±",leq:"≤",geq:"≥",approx:"≈",nabla:"∇"})[x.slice(1)])
+ .replace(/\b(?:closed\s+surface\s+integral|integral)\s+of\s+/gi,m=>/^closed/i.test(m)?"∮ ":"∫ ")
+ .replace(/\b(electric|magnetic) flux\s+phi\b/gi,"$1 flux Φ")
+ .replace(/(^|[^a-zA-Z])\\?([a-zA-Z]+)(?![a-zA-Z])/g,(all,left,w)=>{
+   const k=w.toLowerCase();
+   if(!Object.hasOwn(greek,k))return all;
+   if(k==="nu"&&w==="NU")return all;
+   return left+(Object.hasOwn(upper,w)?upper[w]:greek[k]);
+ })
+ .replace(/\b([A-Za-z])\s+dot\s+(?=d?[A-Z]\b)/g,"$1 · ")
+ .replace(/\b(?:square root of|sqrt)\s*(?=\()/gi,"√")
+ .replace(/\*\*(?=[+-]?\d)/g,"^")
+ .replace(/([\p{L}\d)\]])\s*([_^])\s*(?:\{([+-]?\d+)\}|\(([+-]?\d+)\)|([+-]?\d+)(?![.\d]))/gu,(_,x,op,a,b,c)=>x+power(a||b||c,op==="_"))
+ .replace(/\s*\*(?!\*)\s*/g," × ")
+ .replace(/(\d)\s*Vm\b/g,"$1 V·m")
+ .replace(/(\d)\s*V\s+(?:×|·)\s*m\b/g,"$1 V·m")
+ .replace(/(\d)\s*ohms?\b/gi,"$1 Ω");
+}
+function mathText(s){return esc(notation(s))}
+function helpfulSketch(stem){
+ const s=String(stem).toLowerCase().replace(/\s+/g," ");
+ const has=re=>re.test(s);
+ if(has(/\b(?:si unit|dimensional formula|dimensions of|define|definition of|unit of|units of|which law|who discovered|meaning of)\b/))return false;
+ return (
+ has(/\b(?:charges?|dipoles?|fields?|particles?|electrons?|protons?|spheres?|magnets?|conductors?|coils?|wires?|loops?|rods?)\b/)&&
+ has(/\b(?:equatorial|axial|midpoint|bisector|vertices|vertex|corner|corners|square|triangle|hexagon|ring|separated by|fixed separation|distance .{1,20}apart|parallel to|at an angle|inclined|perpendicular to|along the|placed at|located at|between the|on the axis|suspended|opposite sides|[xyz][- ]axis|[xyz][- ]?plane|axis of|circular path)\b/)||
+ has(/\b(?:flux|electric field|magnetic field)\b/)&&has(/\b(?:surface|sheet|square|rectangle|rectangular|cube|disc|disk|sphere|cylinder|hemisphere|plane|area vector|loop|normal to)\b/)||
+ has(/\b(?:prisms?|rays?|mirrors?|lens|lenses|slits?|screens?)\b/)&&has(/\b(?:object|position|placed|incident|reflected|refracted|image|emerges|screen|angle|axis|separation|fringe)\b/)||
+ has(/\b(?:resistors?|capacitors?|voltmeter|ammeter|battery|cells?|galvanometer|bridge|diodes?)\b/)&&has(/\b(?:across|joined|connected|network|branch|arms|parallel combination|in series|in parallel|shunted)\b/)||
+ has(/\b(?:capacitor|plates?)\b/)&&has(/\b(?:slab|inserted|introduced|half filled|between the plates)\b/)||
+ has(/\b(?:graph|plot|waveform)\b/)&&has(/\b(?:against|versus|from|interval|initially|increases linearly|decreases linearly)\b/)
+ );
+}
 function sourceTag(q,reviewing){
  const p=q.pyq;
  if(!p||p.year!==2024||!Object.hasOwn(paperLinks,p.paper)||!Number.isInteger(p.no))return "";
@@ -1425,7 +1467,7 @@ function diagram(q,reviewing=false){
  const tag=sourceTag(q,reviewing);
  if(subject!=="Physics")return tag+inlineDiagram(q);
  const legacy=/test dipole/i.test(q.q)&&/equatorial/i.test(q.q)&&/parallel to the dipole axis/i.test(q.q);
- if(!q.diagramId&&!q.visual&&!q.graph&&!legacy)return tag;
+ if(!q.visual&&!q.graph&&!legacy&&(!q.diagramId||!helpfulSketch(q.q)))return tag;
  const i=qs.indexOf(q);
  return tag+`<div style="margin:12px 0"><button class="wide" type="button" aria-expanded="false" onclick="toggleDiagram(this,${i})">See diagram</button><div aria-live="polite" hidden></div></div>`;
 }
@@ -1442,11 +1484,12 @@ async function toggleDiagram(btn,i){
         const local=dipoleSketch(q.q);
         if(local)return local;
         if(!q.diagramId)throw Error();
-        const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),21000);
+        const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),26000);
         try{
           const response=await fetch("/.netlify/functions/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"diagram",id:q.diagramId}),signal:ctrl.signal});
-          if(!response.ok)throw Error();
-          return validateVisual((await response.json()).visual);
+          const data=await response.json();
+          if(!response.ok)throw Object.assign(Error(),{friendly:String(data.error||"Diagram unavailable.").slice(0,160)});
+          return validateVisual(data.visual);
         }finally{clearTimeout(timer)}
       })();
       drawingRequests.set(q,task);
@@ -1455,8 +1498,17 @@ async function toggleDiagram(btn,i){
     if(activeTest&&qs.includes(q))saveTest();
   }
   box.innerHTML=inlineDiagram(q);btn.textContent="Hide diagram";
- }catch{
-  box.textContent="Diagram unavailable. You can still answer the question.";
+  const drawing=box.querySelector?.("svg");
+  if(drawing){
+    const link=document.createElement("a");
+    link.href="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(drawing.outerHTML);
+    link.download="cuet-diagram-"+(i+1)+".svg";
+    link.textContent="Save diagram";
+    link.style.cssText="display:inline-block;padding:10px 0;color:#3730a3;font-weight:600";
+    box.appendChild(link);
+  }
+ }catch(err){
+  box.textContent=err.friendly||(err.name==="AbortError"?"Drawing timed out. Try again.":"Could not load the diagram. Check your connection and retry.");
   btn.textContent="Retry diagram";btn.setAttribute("aria-expanded","false");
   box.hidden=false;
  }finally{btn.disabled=false}
@@ -1588,8 +1640,8 @@ function render() {
     <div class="panel">
       <span class="tag">Question ${idx+1}/${qs.length} · ${esc(q.type)}</span>
       <small style="display:block">${esc(q.c)}</small>
-      <h2>${esc(q.q)}</h2>${diagram(q)}
-      ${q.opts.map((o,i)=>`<button class="option ${answers[idx]===i?'active':''}" onclick="answers[idx]=${i};render()"><span class="letter">${String.fromCharCode(65+i)}</span>${esc(o)}</button>`).join('')}
+      <h2>${mathText(q.q)}</h2>${diagram(q)}
+      ${q.opts.map((o,i)=>`<button class="option ${answers[idx]===i?'active':''}" onclick="answers[idx]=${i};render()"><span class="letter">${String.fromCharCode(65+i)}</span>${mathText(o)}</button>`).join('')}
       <div class="row"><button onclick="delete answers[idx];render()">Clear</button><button onclick="marked.has(idx)?marked.delete(idx):marked.add(idx);render()">${marked.has(idx)?'Unmark':'☆ Review later'}</button></div>
     </div>
     <div class="actions"><button ${idx===0?'disabled':''} onclick="idx--;render()">← Previous</button><button ${idx===qs.length-1?'disabled':''} onclick="idx++;render()">Next →</button><button class="primary" onclick="if(confirm('Submit your test?'))finish()">Submit</button></div>`;
@@ -1605,7 +1657,7 @@ function setFilter(f){filter=f;reviewIndex=qs.findIndex((_,i)=>f==='All'||status
 function solutionCard(q){
  const lines=q.steps.map(s=>s.replace(/^\s*(?:\*\*)?step\s+\d+\s*[:.\-–)]?\s*(?:\*\*)?\s*/i,''));
  const worked=q.format49&&q.type!=='Theory';
- const block=(name,values)=>`<section><b>${name}</b>${values.map(v=>`<div>${esc(v)}</div>`).join('')}</section>`;
+ const block=(name,values)=>`<section><b>${name}</b>${values.map(v=>`<div>${mathText(v)}</div>`).join('')}</section>`;
  return `<div class="worked">${worked?block("Given",[lines[0]])+block("To find",[lines[1]])+block("Formula",[lines[2]])+block("Solution",lines.slice(3)):block(q.type==="Theory"?"Explanation":"Solution",lines)}${block("Answer",[q.correct])}</div>`;
 }
 function review(){
@@ -1616,7 +1668,7 @@ function review(){
   app.innerHTML=`<span class="tag">Performance report</span><h1>Test complete.</h1><p>${esc(subject)} · ${esc(chapter)} · ${esc(level)}</p>
     <div class="panel grid"><div><small>Score</small><span class="metric">${5*c-w}/${qs.length*5}</span></div><div><small>Accuracy</small><span class="metric">${c+w?Math.round(100*c/(c+w)):0}%</span></div><div><small>Attempted</small><span class="metric">${c+w}/${qs.length}</span></div></div>
     <div class="panel"><h2>Review by result</h2><div class="grid">${[['Correct',c],['Wrong',w],['Skipped',s]].map(([f,n])=>`<button class="${f==='Correct'?'correct':f==='Wrong'?'wrong':'skip'}" onclick="setFilter('${f}')"><b>${n}</b><br>${f}</button>`).join('')}</div><p><button onclick="setFilter('All')">All questions</button></p><div class="palette">${qs.map((_,i)=>filter==='All'||status(i)===filter?`<button class="${status(i)==='Correct'?'correct':status(i)==='Wrong'?'wrong':'skip'}" style="${i===reviewIndex?'outline:2px solid #4338ca':''}" onclick="reviewIndex=${i};review()">${i+1}</button>`:'').join('')}</div></div>
-    ${q?`<div class="panel"><span class="tag">Question ${reviewIndex+1} · ${status(reviewIndex)}</span><h2>${esc(q.q)}</h2>${diagram(q,true)}${q.opts.map((o,i)=>`<div class="option ${o===q.correct?'correct':answers[reviewIndex]===i?'wrong':''}" style="padding:10px;border-radius:10px"><span class="letter">${String.fromCharCode(65+i)}</span>${esc(o)} ${o===q.correct?'✓':answers[reviewIndex]===i?'(Your answer)':''}</div>`).join('')}<p>Your answer: ${esc(q.opts[answers[reviewIndex]]??'Skipped')}</p>${solutionCard(q)}</div>`:'<div class="panel">No questions in this category.</div>'}
+    ${q?`<div class="panel"><span class="tag">Question ${reviewIndex+1} · ${status(reviewIndex)}</span><h2>${mathText(q.q)}</h2>${diagram(q,true)}${q.opts.map((o,i)=>`<div class="option ${o===q.correct?'correct':answers[reviewIndex]===i?'wrong':''}" style="padding:10px;border-radius:10px"><span class="letter">${String.fromCharCode(65+i)}</span>${mathText(o)} ${o===q.correct?'✓':answers[reviewIndex]===i?'(Your answer)':''}</div>`).join('')}<p>Your answer: ${mathText(q.opts[answers[reviewIndex]]??'Skipped')}</p>${solutionCard(q)}</div>`:'<div class="panel">No questions in this category.</div>'}
     <button class="primary wide" onclick="home()">Start another test</button>`;
 }
 restoreTest();

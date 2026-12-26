@@ -374,6 +374,15 @@ svg {
 .worked section:last-child{background:#ecfdf5;color:#065f46;border:none;border-radius:0 0 16px 16px;font-weight:700}
 .worked section:last-child b{color:inherit}
 .worked div+div{margin-top:5px}
+.modes{display:grid;grid-template-columns:1fr 1fr;background:#e9edfa;padding:5px;border-radius:16px;gap:4px;margin:0 0 16px}
+.modes button{font-size:15px;border:none;background:transparent;font-weight:650;padding:9px 3px;color:#475569}
+.modes button[aria-pressed=true]{color:#3730a3;background:white;box-shadow:0 1px 4px #17233b17}
+.pysub{display:grid;grid-template-columns:1fr 1.1fr 1.3fr;gap:5px}
+.pysub button{font-size:clamp(12px,3.45vw,16px);padding:8px 1px;min-width:0;overflow-wrap:anywhere}
+.exactOpt{display:flex;align-items:center;gap:10px;margin-top:12px;min-height:44px}
+.exactOpt input{width:20px;height:20px;accent-color:#4338ca}
+.paperline{color:#34428a;font-size:14px;line-height:1.7}
+#pastChapter{width:100%;max-width:100%;text-overflow:ellipsis}
 </style>
 </head>
 
@@ -458,7 +467,7 @@ const SESSION_KEY = "forgeActiveV41";
 function saveTest() {
   if (!activeTest) return;
   try {
-    localStorage.setItem(SESSION_KEY, JSON.stringify({subject,chapter,level,mix:targets,questions:qs,answers,marked:[...marked],idx,remainingMs:paused?remainingMs:Math.max(0,deadline-Date.now())}));
+    localStorage.setItem(SESSION_KEY, JSON.stringify({pyMode,pySub,pyChapter,pyExact,aiReturn,subject,chapter,level,mix:targets,questions:qs,answers,marked:[...marked],idx,remainingMs:paused?remainingMs:Math.max(0,deadline-Date.now())}));
     storageOK = true;
   } catch { storageOK = false; }
   lastSaved = Date.now();
@@ -473,7 +482,12 @@ function clearTest() {
 function restoreTest() {
   try {
     const saved = JSON.parse(localStorage.getItem(SESSION_KEY)||"null");
-    if (!validSavedPreparation(saved) || saved.questions.length<MIN_READY || !Number.isFinite(saved.remainingMs)) return;
+    if(!saved||!Number.isFinite(saved.remainingMs))return;
+    if(saved.pyMode){
+      if(!validPastSession(saved))return;
+      pyMode=true;pySub=saved.pySub;pyChapter=saved.pyChapter||"";pyExact=!!saved.pyExact;aiReturn=saved.aiReturn;
+      saved.questions=saved.questions.map(q=>({...(archive.find(v=>v.id===q.id)||q),opts:q.opts}));
+    }else if(!validSavedPreparation(saved)||saved.questions.length<MIN_READY)return;
     targets={...savedMix(saved)};
     subject=saved.subject; chapter=saved.chapter; level=saved.level; qs=saved.questions;
     answers={};
@@ -557,10 +571,192 @@ function syncMix(){
   document.getElementById("beginTest").disabled=!validMix(draft);
 }
 
+const papers={"P24":"https://collegedunia.com/articles/e-1361-cuet-2024-physics-question-paper-set-a","C24":"https://www.resonance.ac.in/answer-key-solutions/cuet/2024/solutions/chemistry.pdf","M24":"https://www.resonance.ac.in/answer-key-solutions/cuet/2024/solutions/mathematics.pdf","P25":"https://image-static.collegedunia.com/public/image/CUET_2025_PHYSICS_QUESTION_PAPER_519464873cfe3b4e6a4cc1bf91d11aa0.pdf","C25":"https://image-static.collegedunia.com/public/image/CUET_2025_CHEMISTRY_QUESTION_PAPER_207ffbde9e4cb62514dc92e5857c6a06.pdf","M25":"https://image-static.collegedunia.com/public/image/CUET_UG_2025_Mathematics_ques_c32ebff6c4c0fcdb8e5ffb391fbdeabc.pdf","E0":"https://questions.examside.com/past-years/cuet/question/an-electric-dipole-is-placed-in-an-external-uniform-electric-cuet-ug-physics-pze9efkl0blvhulv","E1":"https://questions.examside.com/past-years/cuet/question/two-point-charges-4-mu-mathrmc-and--2-mu-mathrmc-cuet-ug-physics-ltzu616x4behwbgq","E3":"https://questions.examside.com/past-years/cuet/question/for-mathrmpmathrmkmathrmh-mathrmx-here--cuet-ug-chemistry-l036hsbwwxfqm1xl","E5":"https://questions.examside.com/past-years/cuet/question/let-aleftai-jright2-times-3-and-bleftbi-cuet-ug-mathematics-el2yfawgvrb0gzhe","E6":"https://questions.examside.com/past-years/cuet/question/if-aleftbeginarraycc-2--6--5--1endarrayri-cuet-ug-mathematics-uadrd72oiip8tp2l","E14":"https://questions.examside.com/past-years/cuet/question/a-is-any-matrix-defined-by-aleftai-jright3-ti-cuet-ug-mathematics-5ymrbqewmcessusq","E15":"https://questions.examside.com/past-years/cuet/question/a-positive-charge-enters-a-magnetic-field-and-travels-parall-cuet-ug-physics-the5qb1ny0d1beis","E17":"https://questions.examside.com/past-years/cuet/question/the-constant-k-in-a-rate-law-expression-of-a-reaction-is-cuet-ug-chemistry-mjdfjqjqowludmot","E21":"https://questions.examside.com/past-years/cuet/question/if-a3-times-2-bx-times-y--c3-times-1-cuet-ug-mathematics-u1hpifje1i4o5omx"}
+;
+const archive=[{"id": "P24-1", "sub": "P", "c": "Electric Charges and Fields", "q": "Two point charges in vacuum are a distance d apart. Both charges double. What separation restores the original force magnitude?", "opts": ["2d", "4d", "d", "d/2"], "correct": "2d", "steps": ["Both charges double. Initial separation = d.", "New separation r", "F ∝ |q₁q₂|/r²", "The charge product becomes four times as large.", "4/r² = 1/d², so r = 2d."], "type": "Numerical", "format49": true, "pyq": {"year": 2024, "no": 1, "source": "P24", "original": false}, "visual": {"kind": "diagram", "title": "Initial separation", "items": [{"kind": "circle", "at": [65, 108], "r": 16}, {"kind": "circle", "at": [295, 108], "r": 16}, {"kind": "text", "at": [65, 113], "text": "q₁"}, {"kind": "text", "at": [295, 113], "text": "q₂"}, {"kind": "dash", "a": [81, 108], "b": [279, 108], "color": "black"}, {"kind": "text", "at": [180, 97], "text": "d"}]}}, {"id": "P24-33", "sub": "P", "c": "Electric Charges and Fields", "q": "The transfer of integral number of ____________ is one of the evidence of quantization of electric charge.", "opts": ["electrons", "neutrons", "nuclei", "photons"], "correct": "electrons", "steps": ["Each electron carries charge −e.", "Gaining or losing whole electrons changes the net charge in integer multiples of e."], "type": "Theory", "format49": true, "pyq": {"year": 2024, "no": 33, "source": "P24", "original": true}}, {"id": "P24-35", "sub": "P", "c": "Electric Charges and Fields", "q": "A copper sphere of diameter 1 cm stays suspended in oil in an upward field of 600π V/m. The densities of copper and oil are 8 and 0.8 g/cm³. Find its charge using g = 10 m/s².", "opts": ["20 μC", "2 μC", "10 μC", "1 μC"], "correct": "20 μC", "steps": ["r = 0.005 m, density difference = 7200 kg/m³, E = 600π V/m", "Charge q", "qE = (ρCu − ρoil) × (4πr³/3) × g", "q = 7200 × 4π × (0.005)³ × 10 / (3 × 600π)", "q = 2 × 10⁻⁵ C. It is positive because the electric force must act upwards."], "type": "Numerical", "format49": true, "pyq": {"year": 2024, "no": 35, "source": "P24", "original": false}, "visual": {"kind": "diagram", "title": "Sphere suspended in oil", "items": [{"kind": "line", "a": [44, 46], "b": [44, 202], "color": "black"}, {"kind": "line", "a": [44, 202], "b": [316, 202], "color": "black"}, {"kind": "line", "a": [316, 202], "b": [316, 46], "color": "black"}, {"kind": "dash", "a": [44, 67], "b": [316, 67], "color": "blue"}, {"kind": "circle", "at": [174, 134], "r": 32}, {"kind": "text", "at": [174, 138], "text": "Cu"}, {"kind": "text", "at": [87, 94], "text": "Oil"}, {"kind": "arrow", "a": [263, 173], "b": [263, 87], "color": "blue"}, {"kind": "text", "at": [278, 132], "text": "E"}]}}, {"id": "P24-2", "sub": "P", "c": "Electrostatic Potential and Capacitance", "q": "Capacitors of 2 μF and 3 μF are in series across a battery. In that order, what are the ratios of their voltages and stored energies?", "opts": ["Both 3:2", "Both 2:3", "3:2 and 2:3", "2:3 and 3:2"], "correct": "Both 3:2", "steps": ["C₁ = 2 μF, C₂ = 3 μF. Both carry the same charge.", "V₁/V₂ and U₁/U₂", "V = Q/C and U = Q²/(2C)", "Each ratio is C₂/C₁ = 3/2."], "type": "Numerical", "format49": true, "pyq": {"year": 2024, "no": 2, "source": "P24", "original": false}, "visual": {"kind": "diagram", "title": "Series connection", "items": [{"kind": "capacitor", "a": [40, 70], "b": [120, 70], "color": "black"}, {"kind": "capacitor", "a": [120, 70], "b": [285, 70], "color": "black"}, {"kind": "line", "a": [40, 70], "b": [40, 185], "color": "black"}, {"kind": "line", "a": [285, 70], "b": [285, 185], "color": "black"}, {"kind": "battery", "a": [40, 185], "b": [285, 185], "color": "black"}, {"kind": "text", "at": [80, 42], "text": "2 μF"}, {"kind": "text", "at": [203, 42], "text": "3 μF"}, {"kind": "text", "at": [163, 220], "text": "V"}]}}, {"id": "P24-34", "sub": "P", "c": "Electrostatic Potential and Capacitance", "q": "A 4 mm dielectric fills a capacitor’s 4 mm gap. With the slab retained, the gap must grow by 3.2 mm to recover the initial capacitance. Find the dielectric constant.", "opts": ["5", "2", "3", "7"], "correct": "5", "steps": ["Slab thickness = 4 mm, added air gap = 3.2 mm", "Dielectric constant K", "Effective gap = air gap + slab thickness/K", "3.2 + 4/K = 4", "K = 4/0.8 = 5."], "type": "Numerical", "format49": true, "pyq": {"year": 2024, "no": 34, "source": "P24", "original": false}}, {"id": "P24-13", "sub": "P", "c": "Electromagnetic Induction", "q": "The current in one coil rises from zero to 10 A in 0.25 s. The linked flux in a nearby coil changes by 15 Wb-turn. Find their mutual inductance.", "opts": ["1.5 H", "120 H", "12 H", "0.75 H"], "correct": "1.5 H", "steps": ["Change in flux linkage = 15 Wb-turn, ΔI = 10 A", "Mutual inductance M", "M = Δ(flux linkage)/ΔI", "M = 15/10 = 1.5 H."], "type": "Numerical", "format49": true, "pyq": {"year": 2024, "no": 13, "source": "P24", "original": false}}, {"id": "C24-6", "sub": "C", "c": "Electrochemistry", "q": "How many moles of electrons are released by completely oxidising 67.2 L of hydrogen at STP? Take the molar volume as 22.4 L/mol.", "opts": ["6 mol", "3 mol", "2 mol", "4 mol"], "correct": "6 mol", "steps": ["Hydrogen volume = 67.2 L, molar volume = 22.4 L/mol", "Moles of electrons", "H₂ → 2H⁺ + 2e⁻", "n(H₂) = 67.2/22.4 = 3 mol", "n(e⁻) = 2 × 3 = 6 mol."], "type": "Numerical", "format49": true, "pyq": {"year": 2024, "no": 6, "source": "C24", "original": false}}, {"id": "C24-13", "sub": "C", "c": "The d- and f-Block Elements", "q": "Which metal has the highest oxidation state in the first row transition series?", "opts": ["Mn", "Cr", "Fe", "V"], "correct": "Mn", "steps": ["Manganese reaches +7 in permanganate.", "The four oxygen atoms contribute −8, giving Mn an oxidation state of +7 in MnO₄⁻."], "type": "Theory", "format49": true, "pyq": {"year": 2024, "no": 13, "source": "C24", "original": true}}, {"id": "C24-15", "sub": "C", "c": "Solutions", "q": "Classify camphor dissolved in nitrogen by the usual physical states of the solute and solvent, respectively.", "opts": ["Solid in gas", "Gas in gas", "Liquid in gas", "Solid in liquid"], "correct": "Solid in gas", "steps": ["Camphor is ordinarily solid and nitrogen is gaseous.", "The first state describes the solute and the second the solvent."], "type": "Theory", "format49": true, "pyq": {"year": 2024, "no": 15, "source": "C24", "original": false}}, {"id": "C24-18", "sub": "C", "c": "Solutions", "q": "At 50 °C the pure vapour pressures of A and D are 500 and 800 mm Hg. Their ideal mixture boils at this temperature under 700 mm Hg. What is the mole percentage of D?", "opts": ["66.67%", "33.33%", "25.75%", "75.25%"], "correct": "66.67%", "steps": ["P°A = 500, P°D = 800, P = 700 mm Hg", "Mole percentage of D", "P = (1 − xD)P°A + xD P°D", "700 = 500 + 300xD", "100xD = 66.67%."], "type": "Numerical", "format49": true, "pyq": {"year": 2024, "no": 18, "source": "C24", "original": false}}, {"id": "C24-22", "sub": "C", "c": "Chemical Kinetics", "q": "A reaction has a rate constant of 2 × 10⁻² s⁻¹. What is its order?", "opts": ["First", "Zero", "Second", "One-half"], "correct": "First", "steps": ["The unit of the rate constant contains only inverse time.", "This happens when the concentration factor cancels for a first-order reaction."], "type": "Theory", "format49": true, "pyq": {"year": 2024, "no": 22, "source": "C24", "original": false}}, {"id": "M24-3", "sub": "M", "c": "Linear Programming", "q": "The objective ax + by has the same maximum at (8, 2) and (4, 6). If a and b are nonnegative and ab = 25, find the maximum.", "opts": ["50", "60", "40", "80"], "correct": "50", "steps": ["Two maximisers and ab = 25", "Maximum objective value", "8a + 2b = 4a + 6b", "Hence a = b. Their product gives a = b = 5.", "8 × 5 + 2 × 5 = 50."], "type": "Numerical", "format49": true, "pyq": {"year": 2024, "no": 3, "source": "M24", "original": false}}, {"id": "M24-5", "sub": "M", "c": "Probability", "q": "A fair die is rolled three times independently. Find the probability that both initial rolls exceed 4 and the last roll is below 4.", "opts": ["1/18", "1/3", "1/6", "1/9"], "correct": "1/18", "steps": ["Two favourable faces on each initial roll and three on the last", "Probability of the sequence", "Multiply the independent probabilities.", "(2/6)² × (3/6) = 1/18."], "type": "Numerical", "format49": true, "pyq": {"year": 2024, "no": 5, "source": "M24", "original": false}}, {"id": "M24-10", "sub": "M", "c": "Matrices", "q": "For symmetric square matrices A and B of equal size, which property must AB − BA have?", "opts": ["Skew-symmetric matrix", "Symmetric matrix", "Zero matrix", "Identity matrix"], "correct": "Skew-symmetric matrix", "steps": ["Transposing a product reverses its factors.", "(AB − BA)ᵀ = BA − AB = −(AB − BA), which defines skew-symmetry."], "type": "Theory", "format49": true, "pyq": {"year": 2024, "no": 10, "source": "M24", "original": false}}, {"id": "M24-11", "sub": "M", "c": "Determinants", "q": "If A is a square matrix of order 4 and |A| = 4, then |2A| will be:", "opts": ["64", "8", "16", "4"], "correct": "64", "steps": ["Order = 4, det(A) = 4", "det(2A)", "det(kA) = kⁿ det(A) for order n", "2⁴ × 4 = 64."], "type": "Numerical", "format49": true, "pyq": {"year": 2024, "no": 11, "source": "M24", "original": true}}, {"id": "M24-13", "sub": "M", "c": "Applications of Derivatives", "q": "Find the smallest b that makes x² + bx + 1 increasing throughout [1, 2].", "opts": ["−2", "0", "5", "−4"], "correct": "−2", "steps": ["f(x) = x² + bx + 1 on [1, 2]", "Least b", "f′(x) = 2x + b ≥ 0", "The smallest derivative occurs at x = 1.", "2 + b ≥ 0 gives b ≥ −2."], "type": "Numerical", "format49": true, "pyq": {"year": 2024, "no": 13, "source": "M24", "original": false}}, {"id": "E0-24 May · Shift 2", "sub": "P", "c": "Electric Charges and Fields", "q": "A dipole sits in a uniform external electric field. What can be said about its resultant electric force?", "opts": ["Always zero", "Varies with orientation", "Never zero", "Depends on dipole moment"], "correct": "Always zero", "steps": ["Both ends experience fields of equal strength and direction.", "Their charges have opposite signs, so the forces cancel even if a torque acts."], "type": "Theory", "format49": true, "pyq": {"year": 2026, "no": "24 May · Shift 2", "source": "E0", "original": false}}, {"id": "E1-15 June · Shift 2", "sub": "P", "c": "Electric Charges and Fields", "q": "Identical conductors carrying +4 μC and −2 μC attract with force F. After contact, they return to their initial separation. How strong is the repulsion?", "opts": ["F/8", "8F", "4F", "F/4"], "correct": "F/8", "steps": ["Initial charge product magnitude = 8 μC²", "Repulsive force after contact", "F ∝ |q₁q₂| at fixed distance", "Each receives (4 − 2)/2 = 1 μC. The product becomes 1 μC².", "The force is F/8."], "type": "Numerical", "format49": true, "pyq": {"year": 2023, "no": "15 June · Shift 2", "source": "E1", "original": false}}, {"id": "P25-140", "sub": "P", "c": "Electric Charges and Fields", "q": "A closed cube has outward flux 1.05 N·m²/C. Determine its enclosed charge for ε₀ = 8.85 × 10⁻¹² C²/(N·m²).", "opts": ["9.29 × 10⁻¹² C", "9.29 × 10⁻¹¹ C", "9.27 × 10⁻¹⁰ C", "9.22 × 10⁻⁶ C"], "correct": "9.29 × 10⁻¹² C", "steps": ["Φ = 1.05 N·m²/C", "Enclosed charge", "Q = ε₀Φ", "Q = 8.85 × 1.05 × 10⁻¹² C ≈ 9.29 × 10⁻¹² C."], "type": "Numerical", "format49": true, "pyq": {"year": 2025, "no": 140, "source": "P25", "original": false}}, {"id": "P25-139", "sub": "P", "c": "Electrostatic Potential and Capacitance", "q": "Charges +4 μC and −3 μC lie on the x-axis at −6 cm and +6 cm. With no external field, find the work to separate them to infinity.", "opts": ["0.9 J", "0.18 J", "−0.9 J", "−0.018 J"], "correct": "0.9 J", "steps": ["r = 0.12 m", "External work", "W = Ufinal − Uinitial", "Uinitial = 9 × 10⁹ × (−12 × 10⁻¹²)/0.12 = −0.9 J", "At infinity U = 0, so W = 0.9 J."], "type": "Numerical", "format49": true, "pyq": {"year": 2025, "no": 139, "source": "P25", "original": false}, "visual": {"kind": "diagram", "title": "Positions on the x-axis", "items": [{"kind": "arrow", "a": [20, 140], "b": [340, 140], "color": "black"}, {"kind": "line", "a": [180, 133], "b": [180, 147], "color": "black"}, {"kind": "text", "at": [180, 165], "text": "0"}, {"kind": "text", "at": [340, 163], "text": "x"}, {"kind": "circle", "at": [70, 108], "r": 16}, {"kind": "circle", "at": [290, 108], "r": 16}, {"kind": "text", "at": [70, 113], "text": "+"}, {"kind": "text", "at": [290, 113], "text": "−"}, {"kind": "text", "at": [70, 80], "text": "4 μC"}, {"kind": "text", "at": [290, 80], "text": "3 μC"}, {"kind": "text", "at": [70, 163], "text": "−6 cm"}, {"kind": "text", "at": [290, 163], "text": "+6 cm"}]}}, {"id": "P25-141", "sub": "P", "c": "Electrostatic Potential and Capacitance", "q": "A dielectric fills a capacitor with 200 cm² plates spaced 2 mm apart. At 60 V its charge is 0.06 μC. Find the relative permittivity.", "opts": ["11.3", "0.113", "1.13", "113"], "correct": "11.3", "steps": ["A = 0.02 m², d = 0.002 m", "Relative permittivity K", "K = Qd/(Vε₀A)", "C = Q/V = 10⁻⁹ F", "K = 10⁻⁹ × 0.002/(8.85 × 10⁻¹² × 0.02) ≈ 11.3."], "type": "Numerical", "format49": true, "pyq": {"year": 2025, "no": 141, "source": "P25", "original": false}}, {"id": "E15-24 May · Shift 2", "sub": "P", "c": "Moving Charges and Magnetism", "q": "A positive particle moves parallel to a magnetic field. Which magnetic force acts on it?", "opts": ["Zero", "Upwards", "Downwards", "Along the field"], "correct": "Zero", "steps": ["The angle between velocity and field is zero.", "The magnetic force qvB sin θ therefore vanishes."], "type": "Theory", "format49": true, "pyq": {"year": 2026, "no": "24 May · Shift 2", "source": "E15", "original": false}}, {"id": "P24-39", "sub": "P", "c": "Current Electricity", "q": "A Wheatstone bridge has three 3 Ω arms and one 4 Ω arm. Which resistor placed across the 4 Ω arm balances it?", "opts": ["12 Ω", "14 Ω", "15 Ω", "7 Ω"], "correct": "12 Ω", "steps": ["Three arms are 3 Ω each", "Parallel resistance to add", "1/3 = 1/4 + 1/R", "All arms must have the same effective resistance here.", "1/R = 1/12, so R = 12 Ω."], "type": "Numerical", "format49": true, "pyq": {"year": 2024, "no": 39, "source": "P24", "original": false}, "visual": {"kind": "diagram", "title": "Four arms before shunting", "items": [{"kind": "resistor", "a": [45, 120], "b": [180, 32], "color": "black"}, {"kind": "resistor", "a": [180, 32], "b": [315, 120], "color": "black"}, {"kind": "resistor", "a": [315, 120], "b": [180, 208], "color": "black"}, {"kind": "resistor", "a": [180, 208], "b": [45, 120], "color": "black"}, {"kind": "text", "at": [94, 58], "text": "3 Ω"}, {"kind": "text", "at": [263, 58], "text": "3 Ω"}, {"kind": "text", "at": [268, 190], "text": "4 Ω"}, {"kind": "text", "at": [94, 190], "text": "3 Ω"}, {"kind": "line", "a": [180, 32], "b": [180, 104], "color": "black"}, {"kind": "circle", "at": [180, 120], "r": 16}, {"kind": "text", "at": [180, 125], "text": "G"}, {"kind": "line", "a": [180, 136], "b": [180, 208], "color": "black"}]}}, {"id": "P24-42", "sub": "P", "c": "Electromagnetic Induction", "q": "A uniform field normal to a conducting ring of radius r changes at rate x. Find the induced electric field magnitude on the ring.", "opts": ["rx/2", "rx", "2rx", "4r/x"], "correct": "rx/2", "steps": ["Radius r, |dB/dt| = x", "Tangential electric field", "2πrE = πr²x", "Dividing by the circumference gives E = rx/2."], "type": "Numerical", "format49": true, "pyq": {"year": 2024, "no": 42, "source": "P24", "original": false}}, {"id": "P24-45", "sub": "P", "c": "Ray Optics and Optical Instruments", "q": "The lower half of a convex lens is covered. How does the image change?", "opts": ["It becomes dimmer but stays complete", "No change", "Only half remains at the same brightness", "Half remains and becomes dimmer"], "correct": "It becomes dimmer but stays complete", "steps": ["Each uncovered part still receives rays from every object point.", "Less light reaches the image, reducing its intensity."], "type": "Theory", "format49": true, "pyq": {"year": 2024, "no": 45, "source": "P24", "original": false}}, {"id": "P24-46", "sub": "P", "c": "Wave Optics", "q": "In a double-slit experiment, d = 0.1 mm, D = 2 m and λ = 500 nm. Calculate the fringe spacing.", "opts": ["1 cm", "0.15 cm", "1.5 cm", "0.1 cm"], "correct": "1 cm", "steps": ["λ = 5 × 10⁻⁷ m, d = 10⁻⁴ m, D = 2 m", "Fringe width β", "β = λD/d", "β = 0.01 m = 1 cm."], "type": "Numerical", "format49": true, "pyq": {"year": 2024, "no": 46, "source": "P24", "original": false}, "visual": {"kind": "diagram", "title": "Double slit and screen", "items": [{"kind": "line", "a": [82, 32], "b": [82, 90], "color": "black"}, {"kind": "line", "a": [82, 98], "b": [82, 145], "color": "black"}, {"kind": "line", "a": [82, 153], "b": [82, 208], "color": "black"}, {"kind": "line", "a": [292, 32], "b": [292, 208], "color": "black"}, {"kind": "text", "at": [292, 20], "text": "Screen"}, {"kind": "text", "at": [60, 125], "text": "d"}, {"kind": "dash", "a": [82, 94], "b": [292, 120], "color": "blue"}, {"kind": "dash", "a": [82, 149], "b": [292, 120], "color": "blue"}, {"kind": "text", "at": [182, 213], "text": "D = 2 m"}]}}, {"id": "E3-19 July · Shift 1", "sub": "C", "c": "Solutions", "q": "For p = Kₕ x, what does Kₕ denote?", "opts": ["Henry’s law constant", "Cryoscopic constant", "Boyle’s constant", "Rate constant"], "correct": "Henry’s law constant", "steps": ["The gas partial pressure is proportional to its mole fraction in solution.", "Henry’s constant is the proportionality factor at fixed temperature."], "type": "Theory", "format49": true, "pyq": {"year": 2024, "no": "19 July · Shift 1", "source": "E3", "original": false}}, {"id": "E17-24 May · Shift 1", "sub": "C", "c": "Chemical Kinetics", "q": "Which description of the rate coefficient k is correct?", "opts": ["Depends on temperature", "Depends on reactant concentrations", "Always dimensionless", "Is the Arrhenius pre-exponential factor"], "correct": "Depends on temperature", "steps": ["In k = A exp(−Eₐ/RT), temperature occurs in the exponential.", "The factor A is distinct from k, whose units depend on reaction order."], "type": "Theory", "format49": true, "pyq": {"year": 2026, "no": "24 May · Shift 1", "source": "E17", "original": false}}, {"id": "C25-10", "sub": "C", "c": "Electrochemistry", "q": "When does an opposing voltage drive a galvanic cell in the electrolytic direction?", "opts": ["Eext > Ecell", "Eext = Ecell", "Ecell = 0 alone", "Ecell > Eext"], "correct": "Eext > Ecell", "steps": ["At equal voltages the net driving voltage vanishes.", "A larger opposing voltage reverses the spontaneous current."], "type": "Theory", "format49": true, "pyq": {"year": 2025, "no": 10, "source": "C25", "original": false}}, {"id": "C25-26", "sub": "C", "c": "Biomolecules", "q": "Which carbohydrate stores energy in plants?", "opts": ["Starch", "Glycogen", "Cellulose", "Glucose"], "correct": "Starch", "steps": ["Plants store glucose units in starch.", "Cellulose supports cell walls, while glycogen is a major animal storage polymer."], "type": "Theory", "format49": true, "pyq": {"year": 2025, "no": 26, "source": "C25", "original": false}}, {"id": "C25-27", "sub": "C", "c": "Aldehydes, Ketones and Carboxylic Acids", "q": "Which product class is prepared by the Hell–Volhard–Zelinsky method?", "opts": ["α-Halocarboxylic acids", "Alcohols", "Aldehydes", "Ketones"], "correct": "α-Halocarboxylic acids", "steps": ["The reaction replaces an α-hydrogen of a carboxylic acid with halogen.", "Hydrolysis gives the α-halocarboxylic acid."], "type": "Theory", "format49": true, "pyq": {"year": 2025, "no": 27, "source": "C25", "original": false}}, {"id": "C24-9", "sub": "C", "c": "Electrochemistry", "q": "What powered the electrical systems of the Apollo lunar mission?", "opts": ["Hydrogen–oxygen fuel cell", "Lead accumulator", "Generator set", "Nickel–cadmium cells"], "correct": "Hydrogen–oxygen fuel cell", "steps": ["Hydrogen and oxygen react electrochemically to produce water.", "The electron flow through the circuit supplies electrical energy."], "type": "Theory", "format49": true, "pyq": {"year": 2024, "no": 9, "source": "C24", "original": false}}, {"id": "C24-27", "sub": "C", "c": "Coordination Compounds", "q": "How many ions does one formula unit of [Cr(NH₃)₆]Cl₃ release in water?", "opts": ["4", "2", "3", "5"], "correct": "4", "steps": ["The complex cation remains intact in solution.", "One complex cation and three chloride anions give four ions."], "type": "Theory", "format49": true, "pyq": {"year": 2024, "no": 27, "source": "C24", "original": false}}, {"id": "C24-30", "sub": "C", "c": "Chemical Kinetics", "q": "A first-order process reaches 75% conversion after 32 min. How long does 50% conversion take?", "opts": ["16 min", "78 min", "8 min", "4 min"], "correct": "16 min", "steps": ["25% remains at 32 min", "Half-life", "N/N₀ = (1/2)ⁿ", "1/4 = (1/2)², so 32 min represents two half-lives.", "32/2 = 16 min."], "type": "Numerical", "format49": true, "pyq": {"year": 2024, "no": 30, "source": "C24", "original": false}}, {"id": "C24-32", "sub": "C", "c": "Coordination Compounds", "q": "Find the spin-only magnetic moment of the hexacyanidomanganate(II) ion, in BM.", "opts": ["1.73", "5.90", "4.90", "3.87"], "correct": "1.73", "steps": ["Mn²⁺ is 3d⁵. CN⁻ is a strong-field ligand.", "Spin-only moment", "μ = √[n(n + 2)] BM", "Octahedral low-spin d⁵ has one unpaired electron.", "μ = √3 ≈ 1.73 BM."], "type": "Numerical", "format49": true, "pyq": {"year": 2024, "no": 32, "source": "C24", "original": false}}, {"id": "C24-36", "sub": "C", "c": "Amines", "q": "In the direct nitration of aniline at 298 K using concentrated nitric and sulphuric acids, which product accounts for 47%?", "opts": ["m-Nitroaniline", "p-Nitroaniline", "o-Nitroaniline", "2,4-Dinitroaniline"], "correct": "m-Nitroaniline", "steps": ["Strong acid protonates aniline to the anilinium ion, a meta director.", "This explains the substantial meta product, reported as 47% in this question."], "type": "Theory", "format49": true, "pyq": {"year": 2024, "no": 36, "source": "C24", "original": false}}, {"id": "C24-46", "sub": "C", "c": "Aldehydes, Ketones and Carboxylic Acids", "q": "Which class of aromatic compound is the usual product of the Etard oxidation of toluene?", "opts": ["Aldehyde", "Chloride", "Amine", "Alcohol"], "correct": "Aldehyde", "steps": ["Chromyl chloride oxidises the benzylic methyl group under controlled conditions.", "Hydrolysis yields benzaldehyde."], "type": "Theory", "format49": true, "pyq": {"year": 2024, "no": 46, "source": "C24", "original": false}}, {"id": "E5-14 May · Shift 1", "sub": "M", "c": "Determinants", "q": "If A has size 2 × 3 and B has size 3 × 2, evaluate |5AB|.", "opts": ["5²∣AB∣", "5²∣A∣·∣B∣", "5³∣A∣·∣B∣", "5³∣AB∣"], "correct": "5²∣AB∣", "steps": ["AB is a 2 × 2 square matrix.", "Scaling both rows by 5 multiplies its determinant by 5². The individual rectangular matrices have no determinants."], "type": "Theory", "format49": true, "pyq": {"year": 2025, "no": "14 May · Shift 1", "source": "E5", "original": false}}, {"id": "E6-15 June · Shift 2", "sub": "M", "c": "Determinants", "q": "If A = [[−2, 6], [−5, −1]], find A⁻¹.", "opts": ["[[−1, −6], [5, −2]]/32", "[[2, −5], [6, −1]]/28", "[[−1, 6], [−5, −2]]/32", "−[[−1, −6], [−5, −2]]/28"], "correct": "[[−1, −6], [5, −2]]/32", "steps": ["A = [[−2, 6], [−5, −1]]", "Inverse matrix", "A⁻¹ = adj(A)/det(A)", "det(A) = 2 + 30 = 32.", "Swap the diagonal entries and negate the other two, then divide by 32."], "type": "Numerical", "format49": true, "pyq": {"year": 2023, "no": "15 June · Shift 2", "source": "E6", "original": false}}, {"id": "E14-24 May · Shift 2", "sub": "M", "c": "Matrices", "q": "For a 3 × 3 matrix with entries aᵢⱼ = |i − j|, which two properties hold?", "opts": ["Symmetric and nonsingular", "Symmetric and skew-symmetric", "Skew-symmetric and diagonal", "Skew-symmetric and nonsingular"], "correct": "Symmetric and nonsingular", "steps": ["Swapping i and j leaves the absolute difference unchanged.", "The rows are (0,1,2), (1,0,1) and (2,1,0). Expanding along row one gives determinant 4, so A is invertible."], "type": "Theory", "format49": true, "pyq": {"year": 2026, "no": "24 May · Shift 2", "source": "E14", "original": false}}, {"id": "M24-12", "sub": "M", "c": "Matrices", "q": "If a 3 × 2 matrix multiplied by an x × y matrix gives a 3 × 1 matrix, find (x, y).", "opts": ["(2, 1)", "(1, 3)", "(3, 3)", "(3, 1)"], "correct": "(2, 1)", "steps": ["The inner dimensions must agree, so x = 2.", "The number of columns in the product is y = 1."], "type": "Theory", "format49": true, "pyq": {"year": 2024, "no": 12, "source": "M24", "original": false}}, {"id": "M25-10", "sub": "M", "c": "Applications of Integrals", "q": "Find the area enclosed by y² = 4x and x = 1.", "opts": ["8/3", "1/3", "4/3", "5/3"], "correct": "8/3", "steps": ["y = ±2√x, 0 ≤ x ≤ 1", "Enclosed area", "A = ∫ (upper − lower) dx", "A = ∫₀¹ 4√x dx = [8x³ᐟ²/3]₀¹ = 8/3."], "type": "Numerical", "format49": true, "pyq": {"year": 2025, "no": 10, "source": "M25", "original": false}, "visual": {"kind": "plot", "title": "Region of integration", "xLabel": "x", "yLabel": "y", "x": [0, 1.25, 0.25], "y": [-2.5, 2.5, 0.5], "series": [{"mode": "area", "points": [[1.0, -2.0], [0.9025, -1.9], [0.81, -1.8], [0.7225, -1.7], [0.64, -1.6], [0.5625, -1.5], [0.49, -1.4], [0.4225, -1.3], [0.36, -1.2], [0.3025, -1.1], [0.25, -1.0], [0.2025, -0.9], [0.16, -0.8], [0.1225, -0.7], [0.09, -0.6], [0.0625, -0.5], [0.04, -0.4], [0.0225, -0.3], [0.01, -0.2], [0.0025, -0.1], [0.0, 0.0], [0.0025, 0.1], [0.01, 0.2], [0.0225, 0.3], [0.04, 0.4], [0.0625, 0.5], [0.09, 0.6], [0.1225, 0.7], [0.16, 0.8], [0.2025, 0.9], [0.25, 1.0], [0.3025, 1.1], [0.36, 1.2], [0.4225, 1.3], [0.49, 1.4], [0.5625, 1.5], [0.64, 1.6], [0.7225, 1.7], [0.81, 1.8], [0.9025, 1.9], [1.0, 2.0]]}]}}, {"id": "M25-35", "sub": "M", "c": "Applications of Integrals", "q": "For 0 ≤ x ≤ 1, what area lies between y = 2√(1 − x²) and the x-axis?", "opts": ["π/2", "1", "2", "π/4"], "correct": "π/2", "steps": ["x² + y²/4 = 1 in the first quadrant", "Area of a quarter ellipse", "A = πab/4", "The semi-axes are 1 and 2, giving A = π/2."], "type": "Numerical", "format49": true, "pyq": {"year": 2025, "no": 35, "source": "M25", "original": false}, "visual": {"kind": "plot", "title": "Region of integration", "xLabel": "x", "yLabel": "y", "x": [0, 1.25, 0.25], "y": [0, 2.5, 0.5], "series": [{"mode": "area", "points": [[0.0, 2.0], [0.03925981575906861, 1.9984580724814458], [0.07845909572784494, 1.993834667466256], [0.11753739745783764, 1.9861369139098526], [0.15643446504023087, 1.9753766811902755], [0.19509032201612825, 1.9615705608064609], [0.2334453638559054, 1.9447398407953531], [0.27144044986507426, 1.9249104729072946], [0.3090169943749474, 1.902113032590307], [0.34611705707749296, 1.8763826718449683], [0.3826834323650898, 1.8477590650225735], [0.418659737537428, 1.8162863476501627], [0.45399049973954675, 1.7820130483767358], [0.4886212414969549, 1.7449920141455944], [0.5224985647159488, 1.7052803287081844], [0.5555702330196022, 1.6629392246050905], [0.5877852522924731, 1.618033988749895], [0.619093949309834, 1.57063386176149], [0.6494480483301837, 1.5208119312000619], [0.6788007455329417, 1.468645018871371], [0.7071067811865475, 1.4142135623730951], [0.7343225094356856, 1.3576014910658836], [0.7604059656000308, 1.2988960966603675], [0.785316930880745, 1.238187898619668], [0.8090169943749475, 1.1755705045849463], [0.8314696123025452, 1.1111404660392046], [0.8526401643540922, 1.0449971294318978], [0.8724960070727971, 0.9772424829939099], [0.8910065241883678, 0.9079809994790936], [0.9081431738250813, 0.8373194750748563], [0.9238795325112867, 0.7653668647301797], [0.9381913359224842, 0.692234114154986], [0.9510565162951535, 0.6180339887498949], [0.9624552364536473, 0.5428808997301486], [0.9723699203976766, 0.46689072771181095], [0.9807852804032304, 0.39018064403225666], [0.9876883405951378, 0.31286893008046185], [0.9930684569549263, 0.2350747949156754], [0.996917333733128, 0.15691819145569], [0.9992290362407229, 0.07851963151813733], [1.0, 1.2246467991473532e-16], [0, 0]]}]}}, {"id": "M25-36", "sub": "M", "c": "Differential Equations", "q": "Choose an integrating factor for (x ln x) dy/dx + y = 2 ln x.", "opts": ["ln x", "x", "1/x", "1/(ln x)"], "correct": "ln x", "steps": ["Coefficient of y after division is 1/(x ln x).", "Integrating factor", "I = exp(∫ P dx)", "∫ dx/(x ln x) = ln|ln x|.", "A constant multiplier is immaterial, so ln x works on either valid interval."], "type": "Numerical", "format49": true, "pyq": {"year": 2025, "no": 36, "source": "M25", "original": false}}, {"id": "M25-39", "sub": "M", "c": "Vector Algebra", "q": "A(20, λ), B(5, −1) and C(10, −13) are collinear. Determine λ.", "opts": ["−37", "12", "37", "−12"], "correct": "−37", "steps": ["B(5, −1), C(10, −13), A(20, λ)", "Unknown ordinate λ", "BA = k BC", "The x components give k = 15/5 = 3.", "λ + 1 = 3(−12), so λ = −37."], "type": "Numerical", "format49": true, "pyq": {"year": 2025, "no": 39, "source": "M25", "original": false}}, {"id": "M25-40", "sub": "M", "c": "Vector Algebra", "q": "Vectors a, b and c sum to zero and have magnitudes 3, 5 and 7 respectively. Find the angle between a and b.", "opts": ["π/3", "π/2", "π/4", "π/6"], "correct": "π/3", "steps": ["|a + b| = 7", "Angle θ", "|a + b|² = |a|² + |b|² + 2|a||b| cos θ", "49 = 9 + 25 + 30 cos θ", "cos θ = 1/2, hence θ = π/3."], "type": "Numerical", "format49": true, "pyq": {"year": 2025, "no": 40, "source": "M25", "original": false}}, {"id": "M25-50", "sub": "M", "c": "Probability", "q": "A black die and a red die are rolled. Given that black shows 5, what is the probability of a total above 9?", "opts": ["1/3", "1/2", "1", "2/3"], "correct": "1/3", "steps": ["Black die shows 5", "Probability that the total exceeds 9", "P = favourable outcomes / possible outcomes", "The red die must show 5 or 6, so P = 2/6 = 1/3."], "type": "Numerical", "format49": true, "pyq": {"year": 2025, "no": 50, "source": "M25", "original": false}}, {"id": "M24-4", "sub": "M", "c": "Applications of Integrals", "q": "Find the area between x + 2y = 12, x = 2, x = 6 and the x-axis.", "opts": ["16", "34", "20", "24"], "correct": "16", "steps": ["y = 6 − x/2, x from 2 to 6", "Area", "A = ∫₂⁶ (6 − x/2) dx", "[6x − x²/4]₂⁶ = 27 − 11 = 16."], "type": "Numerical", "format49": true, "pyq": {"year": 2024, "no": 4, "source": "M24", "original": false}, "visual": {"kind": "plot", "title": "Region of integration", "xLabel": "x", "yLabel": "y", "x": [0, 7, 1], "y": [0, 7, 1], "series": [{"mode": "area", "points": [[2, 0], [2, 5], [6, 3], [6, 0]]}]}}];
+const domains={P:"Physics",C:"Chemistry",M:"Mathematics"};
+const pastKey="forgePYQseen52";
+let pyMode=false,pySub="P",pyChapter="",pyExact=false,aiReturn=null;
+let memorySeen=new Set(),localWarning=false;
+const paperURLs53=["https://image-static.collegedunia.com/public/questions/cuet/2026/1791975895_CUET-UG-2026-Physics-May-24-Shift-2-Official-Question-Paper-PDF.pdf", "https://image-static.collegedunia.com/public/questions/cuet/2025/1791975900_CUET-UG-2025-Physics-May-13-Shift-2-Official-Question-Paper-PDF.pdf", "https://image-static.collegedunia.com/public/questions/cuet/2024/1792580737_CUET-UG-2024-Physics-May-16-Shift-3-Official-Question-Paper-PDF.pdf", "https://image-static.collegedunia.com/public/questions/cuet/2024/1791975909_CUET-UG-2024-Physics-Retest-Jul-19-Shift-1-Official-Question-Paper-PDF.pdf", "https://image-static.collegedunia.com/public/questions/cuet/2023/1791975939_CUET-UG-2023-Physics-Jul-2-Shift-3-Official-Question-Paper-PDF.pdf", "https://image-static.collegedunia.com/public/questions/cuet/2022/1791975920_CUET-UG-2022-Physics-Aug-18-Shift-2-Official-Question-Paper-PDF.pdf", "https://image-static.collegedunia.com/public/questions/cuet/2026/1791975928_CUET-UG-2026-Chemistry-May-24-Shift-1-Official-Question-Paper-PDF.pdf", "https://image-static.collegedunia.com/public/questions/cuet/2025/1791975896_CUET-UG-2025-Chemistry-May-13-Shift-1-Official-Question-Paper-PDF.pdf", "https://image-static.collegedunia.com/public/questions/cuet/2024/1791975904_CUET-UG-2024-Chemistry-May-15-Shift-1-Official-Question-Paper-PDF.pdf", "https://image-static.collegedunia.com/public/questions/cuet/2024/1791975906_CUET-UG-2024-Chemistry-May-29-Shift-1-Official-Question-Paper-PDF.pdf", "https://image-static.collegedunia.com/public/questions/cuet/2024/1791975934_CUET-UG-2024-Chemistry-Retest-Jul-19-Shift-1-Official-Question-Paper-PDF.pdf", "https://image-static.collegedunia.com/public/questions/cuet/2023/1791975957_CUET-UG-2023-Chemistry-May-22-Shift-3-Official-Question-Paper-PDF.pdf", "https://image-static.collegedunia.com/public/questions/cuet/2022/1791975940_CUET-UG-2022-Chemistry-Aug-10-Shift-1-Official-Question-Paper-PDF.pdf", "https://image-static.collegedunia.com/public/questions/cuet/2026/1791975964_CUET-UG-2026-Mathematics-Applied-Mathematics-May-24-Shift-2-Official-Question-Paper-PDF.pdf", "https://image-static.collegedunia.com/public/questions/cuet/2025/1791975931_CUET-UG-2025-Mathematics-May-14-Shift-1-Official-Question-Paper-PDF.pdf", "https://image-static.collegedunia.com/public/questions/cuet/2024/1791975905_CUET-UG-2024-Mathematics-May-16-Shift-3-Official-Question-Paper-PDF.pdf", "https://image-static.collegedunia.com/public/questions/cuet/2024/1791975908_CUET-UG-2024-Mathematics-Retest-Jul-19-Shift-1-Official-Question-Paper-PDF.pdf", "https://image-static.collegedunia.com/public/questions/cuet/2022/1791975954_CUET-UG-2022-Mathematics-Aug-30-Shift-2-Official-Question-Paper-PDF.pdf", "https://image-static.collegedunia.com/public/questions/cuet/2023/1793617956_CUET-UG-2023-Mathematics-May-30-Shift-3-Question-Paper.pdf"];
+const scanned53=new Map(),pending53=new Map(),counts53=new Map();
+let busy53=false,notice53="",stop53=false;
+const scope53=()=>pySub+"|"+pyChapter;
+function count53(){
+ try{return Number(localStorage.getItem("tests53:"+scope53())||counts53.get(scope53())||0)}catch{return counts53.get(scope53())||0}
+}
+function record53(){
+ if(level==="PYQ practice"&&qs.length===15&&qs.every(q=>q.pyq&&!previousIDs().has(q.id))){
+   const n=count53()+1;counts53.set(scope53(),n);
+   try{localStorage.setItem("tests53:"+scope53(),String(n))}catch{localWarning=true}
+ }
+}
+function validImport(q){
+ if(!q||!Object.hasOwn(domains,q.sub)||!validQuestion(q,q.type)||!kinds.includes(q.type))return false;
+ if(q.inspired)return /^ai53-[a-f0-9]{64}$/.test(q.id)&&!q.pyq;
+ return /^paper53-[a-f0-9]{64}$/.test(q.id)&&q.pyq?.imported===true&&paperURLs53.includes(q.pyq.source)&&Number.isInteger(q.pyq.page)&&/^\d+$/.test(q.pyq.no);
+}
+function archiveKey53(s){
+ return String(s).normalize("NFKC").toLowerCase().replace(/\d+(?:\.\d+)?/g,"#").replace(/[^\p{L}#]+/gu," ").trim()
+}
+function import53(rows){
+ for(const q of rows){
+  if(!validImport(q)||q.inspired||archive.some(v=>v.id===q.id||v.sub===q.sub&&(
+    archiveKey53(v.q)===archiveKey53(q.q)||duplicateQuestion(v,q)||
+    (v.pyq.year===q.pyq.year&&v.c===q.c&&v.opts.map(o=>notation(o).trim()).sort().join("|")===q.opts.map(o=>notation(o).trim()).sort().join("|")&&archiveKey53(v.correct)===archiveKey53(q.correct)&&String(v.pyq.no)===String(q.pyq.no))
+  )))continue;
+  archive.push(q);
+ }
+}
+const seedCount53=archive.length;
+try{import53(JSON.parse(localStorage.getItem("paperCache53")||"[]"))}catch{}
+function stash53(){
+ try{localStorage.setItem("paperCache53",JSON.stringify(archive.slice(seedCount53)))}catch{localWarning=true}
+}
+function left53(){const seen=previousIDs();return pyRows().filter(q=>!seen.has(q.id))}
+function ready53(){
+ return !pyExact&&count53()>=10&&scanned53.get(scope53())?.exhausted===true&&!left53().length;
+}
+function controls53(){
+ const info=scanned53.get(scope53()),count=count53(),n=left53().length;
+ const complete=info?.exhausted;
+ return `<section class="panel" aria-live="polite"><b>Fresh PYQ tests · ${count} / 15</b>
+ <p>${info?esc(info.scanned)+" / "+esc(info.papers)+" papers checked · ":""}${n} unseen</p>
+ ${notice53?`<p>${esc(notice53)}</p>`:""}
+ ${busy53?'<button class="wide" onclick="stop53=true;this.disabled=true;this.textContent=\'Stopping after this request…\'">Stop after this request</button>':
+ pyExact?'<small>Turn off original wording only to include paper-checked restatements.</small>':
+ ready53()?`<button class="primary wide" onclick="fill53(true)">Start PYQ-inspired AI practice</button><p>15 new AI questions based on saved tasks. These are not past exam questions.</p>`:
+ !complete?`<button class="wide" onclick="fill53(false)">${n>=15?"Sync saved PYQs":"Find fresh PYQs"}</button><p><small>Checks saved questions first. Reading new papers uses Gemini quota. Up to 4 requests per search.</small></p>`:
+ '<p>All listed papers scanned. '+(n?'Use remaining questions first.':'No further fresh questions found.')+'</p>'}
+ <small>Only new 15-question tests submitted in this selection count. AI practice stays locked until 10 tests and no unused PYQs remain.</small></section>`
+}
+async function ask53(action,extra={}){
+ const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),27500);
+ try{
+  const res=await fetch("/.netlify/functions/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({subject:domains[pySub],chapter:pyChapter,action,...extra}),signal:ctl.signal});
+  const r=await res.json();
+  if(!res.ok||!Array.isArray(r.items))throw Error(r.error||"Update both V5.3 files and retry.");
+  return r
+ }finally{clearTimeout(timer)}
+}
+async function fill53(ai=false){
+ if(busy53||pyMode||activeTest||generating||pyExact||ai&&!ready53())return;
+ busy53=true;stop53=false;notice53="Checking the saved bank…";pastHome();
+ const scope=scope53();
+ try{
+  for(let i=0;i<=4&&!stop53;i++){
+   const r=await ask53(i?"pastScan":"pastList");
+   import53(r.items);stash53();scanned53.set(scope,r);
+   const n=left53().length;
+   notice53=r.checking?"Checking paper references and answers…":n>=15?"A fresh test is ready.":r.exhausted?"All listed papers scanned.":i===4?"Progress saved. Continue searching for more.":"Reading the next source paper…";
+   pastHome();
+   if(n>=15||r.exhausted||ai)break;
+  }
+  if(ai&&ready53()&&!stop53){
+    const batch=pending53.get(scope)||[];pending53.set(scope,batch);
+    for(let i=0;i<4&&batch.length<15&&!stop53;i++){
+      notice53="PYQ-inspired AI practice · "+batch.length+"/15 ready";pastHome();
+      const r=await ask53("pastInspired",{tests:count53(),used:pyRows().filter(q=>previousIDs().has(q.id)).map(q=>q.id),count:15-batch.length,part:Math.floor(batch.length/5)});
+      for(const q of r.items)if(q.inspired&&validImport(q)&&batch.length<15&&!batch.some(v=>duplicateQuestion(v,q)))batch.push(q);
+    }
+    if(batch.length===15&&!stop53){
+      pending53.delete(scope);busy53=false;notice53="";startPast(false,batch);return;
+    }
+    notice53=batch.length+" AI questions ready. Retry to continue.";
+  }
+ }catch(e){
+   notice53=(e.name==="AbortError"?"Request timed out.":e.message)+" Your saved questions are still available.";
+ }finally{busy53=false;if(stop53)notice53="Stopped. Progress saved.";if(!activeTest)pastHome()}
+}
+
+function previousIDs(){
+ try{const raw=JSON.parse(localStorage.getItem(pastKey)||"[]");if(Array.isArray(raw))memorySeen=new Set(raw)}
+ catch{localWarning=true}
+ return memorySeen;
+}
+function markPast(batch){
+ const ids=previousIDs();
+ batch.forEach(q=>ids.add(q.id));
+ try{localStorage.setItem(pastKey,JSON.stringify([...ids]))}catch{localWarning=true}
+}
+function tabs(p){
+ return `<nav class="modes" aria-label="Practice mode"><button aria-pressed="${!p}" onclick="home()">AI Mock Tests</button><button aria-pressed="${p}" onclick="pastHome()">PYQ Practice</button></nav>`
+}
+function leavePast(){
+ if(!pyMode)return;
+ const back=aiReturn||{};
+ subject=Object.hasOwn(BANK,back.subject)?back.subject:"Physics";
+ chapter=back.chapter||Object.keys(BANK[subject])[0];level=back.level||"Medium";
+ targets={...defaultMix};pyMode=false;aiReturn=null;
+}
+function pyRows(){
+ return archive.filter(q=>q.sub===pySub&&(!pyChapter||pyChapter===q.c)&&(!pyExact||q.pyq.original));
+}
+function pastHome(){
+ if(activeTest||generating)return;
+ leavePast();
+ const rows=pyRows(),seen=previousIDs(),left=rows.filter(r=>!seen.has(r.id));
+ const names=[...new Set([...Object.keys(BANK[domains[pySub]]),...archive.filter(q=>q.sub===pySub).map(q=>q.c)])].sort();
+ const n=Math.min(15,left.length),secs=n*72;
+ const years=[...new Set(left.map(q=>q.pyq.year))].sort();
+ app.innerHTML=`<fieldset style="padding:0;margin:0;border:0;min-width:0" ${busy53?"disabled":""}>${tabs(true)}<section class="panel">
+ <h1>PYQ Practice</h1>
+ <p>CUET UG · <a href="https://cuet.nta.nic.in/cuetug-2026-syllabus/" target="_blank" rel="noopener noreferrer">2026 syllabus</a></p>
+ <div class="pysub">${Object.entries(domains).map(([k,name])=>`<button class="${k===pySub?'active':''}" onclick="pySub='${k}';pyChapter='';notice53='';pastHome()">${name}</button>`).join("")}</div>
+ <h2><label for="pastChapter">Chapter</label></h2>
+ <select id="pastChapter" onchange="pyChapter=this.value;notice53='';pastHome()">${["",...names].map(c=>{
+ const free=archive.filter(q=>q.sub===pySub&&(!c||q.c===c)&&(!pyExact||q.pyq.original)&&!seen.has(q.id)).length;
+ return `<option value="${esc(c)}" ${c===pyChapter?"selected":""}>${esc(c||"All chapters")} · ${free} new</option>`}).join("")}</select>
+ <label class="exactOpt"><input type="checkbox" ${pyExact?"checked":""} onchange="pyExact=this.checked;notice53='';pastHome()"> Original wording only</label>
+ <small>${pyExact?"Only original wording is included.":"Reworded PYQs keep the exam task and are labelled separately."}</small>
+ </section>
+ <section class="panel"><b>${left.length} unseen of ${rows.length}</b>
+ <p>${years.length?years.join(" · "):rows.length?"All available questions attempted.":"No matching questions in this collection yet."}</p>
+ ${n?`<h2>${n===15?"15-question test":n+"-question short practice"}</h2><p>${Math.floor(secs/60)} min${secs%60?" "+secs%60+" sec":""} · ${5*n} marks · +5 / −1</p>
+ <button class="primary wide" onclick="startPast()">Start ${n===15?"test":"short practice"} →</button>`:""}
+ ${rows.length>left.length?`<button class="wide" style="margin-top:10px" onclick="startPast(true)">Revise attempted questions (${Math.min(15,rows.length-left.length)})</button>`:""}
+ <p><small>${localWarning?"Device storage unavailable. Progress may be lost.":"Attempts are tracked in this browser. Fresh counts are per selection, on this browser."}</small></p>
+ </section></fieldset>${controls53()}`;
+}
+function mixedYears(rows){
+ const groups={};
+ for(const row of shuffle(rows))(groups[row.pyq.year]??=[]).push(row);
+ const result=[];
+ while(result.length<Math.min(rows.length,15)){
+  for(const year of shuffle(Object.keys(groups))){
+   if(groups[year].length)result.push(groups[year].pop());
+   if(result.length===15)break;
+  }
+ }
+ return shuffle(result);
+}
+function startPast(revision=false,inspired=null){
+ if(activeTest||generating)return;
+ const seen=previousIDs();
+ const rows=inspired||mixedYears(pyRows().filter(q=>seen.has(q.id)===revision));
+ if(!rows.length)return pastHome();
+ aiReturn={subject,chapter,level};pyMode=true;
+ subject=domains[pySub];chapter=pyChapter||"All chapters";level=inspired?"PYQ-inspired AI":revision?"PYQ revision":"PYQ practice";
+ qs=rows.map(q=>({...q,opts:shuffle(q.opts)}));
+ answers={};marked=new Set();idx=0;remainingMs=qs.length*72000;
+ deadline=Date.now()+remainingMs;activeTest=true;paused=false;
+ saveTest();render();clearInterval(timer);timer=setInterval(tick,500);
+ if(document.hidden)pauseTest();
+}
+function validPastSession(s){
+ const rows=s.questions;
+ return Object.hasOwn(domains,s.pySub)&&Array.isArray(rows)&&rows.length>=1&&rows.length<=15&&
+ new Set(rows.map(q=>q.id)).size===rows.length&&rows.every(q=>{
+ const item=archive.find(v=>v.id===q.id&&v.sub===s.pySub)||(validImport(q)&&q.sub===s.pySub?q:null);
+ return item&&q.q===item.q&&q.correct===item.correct&&Array.isArray(q.opts)&&q.opts.length===4&&item.opts.every(v=>q.opts.includes(v))&&(!s.pyChapter||s.pyChapter===item.c)
+ });
+}
+
 function home() {
   clearInterval(timer);
   if (activeTest) { if (!paused) pauseTest(); else showPaused(); return; }
 
+  leavePast();
   if (!bankAvailable) {
     app.innerHTML = `
       <div class="panel">
@@ -572,7 +768,7 @@ function home() {
     return;
   }
 
-  app.innerHTML = `
+  app.innerHTML = tabs(false)+`
     <section class="hero">
       <span class="tag">
         Your preparation workspace
@@ -1457,6 +1653,15 @@ function helpfulSketch(stem){
  );
 }
 function sourceTag(q,reviewing){
+ if(pyMode&&q.inspired)return '<p class="paperline"><strong>AI practice · Based on PYQs</strong></p>';
+ if(pyMode&&q.pyq?.imported&&validImport(q)){
+   const p=q.pyq;
+   return `<p class="paperline"><strong>CUET ${esc(p.year)} · AI-checked restatement</strong> · Q${esc(p.no)} ${reviewing?`<a target="_blank" rel="noopener noreferrer" href="${esc(p.source)}#page=${p.page}">Paper · p. ${p.page} ↗</a>`:""}</p>`
+ }
+ if(pyMode&&q.pyq&&Object.hasOwn(papers,q.pyq.source)){
+   const p=q.pyq;
+   return `<p class="paperline"><strong>CUET ${esc(p.year)} · ${p.original?"PYQ":"Reworded PYQ"}</strong> · ${typeof p.no==="number"?"Q":""}${esc(p.no)}${reviewing?` · <a href="${esc(papers[p.source])}" target="_blank" rel="noopener noreferrer">Source ↗</a>`:""}</p>`;
+ }
  const p=q.pyq;
  if(!p||p.year!==2024||!Object.hasOwn(paperLinks,p.paper)||!Number.isInteger(p.no))return "";
  const label="CUET 2024 · "+(p.original?"PYQ":"Adapted PYQ")+" · Q"+p.no;
@@ -1651,7 +1856,7 @@ function status(i){
   if(answers[i]===undefined)return 'Skipped';
   return qs[i].opts[answers[i]]===qs[i].correct?'Correct':'Wrong';
 }
-function finish(){clearTest();filter='All';reviewIndex=0;review();}
+function finish(){if(pyMode){record53();if(!qs[0]?.inspired)markPast(qs);notice53="";}clearTest();filter='All';reviewIndex=0;review();}
 function setFilter(f){filter=f;reviewIndex=qs.findIndex((_,i)=>f==='All'||status(i)===f);review();}
 
 function solutionCard(q){
@@ -1669,7 +1874,7 @@ function review(){
     <div class="panel grid"><div><small>Score</small><span class="metric">${5*c-w}/${qs.length*5}</span></div><div><small>Accuracy</small><span class="metric">${c+w?Math.round(100*c/(c+w)):0}%</span></div><div><small>Attempted</small><span class="metric">${c+w}/${qs.length}</span></div></div>
     <div class="panel"><h2>Review by result</h2><div class="grid">${[['Correct',c],['Wrong',w],['Skipped',s]].map(([f,n])=>`<button class="${f==='Correct'?'correct':f==='Wrong'?'wrong':'skip'}" onclick="setFilter('${f}')"><b>${n}</b><br>${f}</button>`).join('')}</div><p><button onclick="setFilter('All')">All questions</button></p><div class="palette">${qs.map((_,i)=>filter==='All'||status(i)===filter?`<button class="${status(i)==='Correct'?'correct':status(i)==='Wrong'?'wrong':'skip'}" style="${i===reviewIndex?'outline:2px solid #4338ca':''}" onclick="reviewIndex=${i};review()">${i+1}</button>`:'').join('')}</div></div>
     ${q?`<div class="panel"><span class="tag">Question ${reviewIndex+1} · ${status(reviewIndex)}</span><h2>${mathText(q.q)}</h2>${diagram(q,true)}${q.opts.map((o,i)=>`<div class="option ${o===q.correct?'correct':answers[reviewIndex]===i?'wrong':''}" style="padding:10px;border-radius:10px"><span class="letter">${String.fromCharCode(65+i)}</span>${mathText(o)} ${o===q.correct?'✓':answers[reviewIndex]===i?'(Your answer)':''}</div>`).join('')}<p>Your answer: ${mathText(q.opts[answers[reviewIndex]]??'Skipped')}</p>${solutionCard(q)}</div>`:'<div class="panel">No questions in this category.</div>'}
-    <button class="primary wide" onclick="home()">Start another test</button>`;
+    <button class="primary wide" onclick="${pyMode?'pastHome()':'home()'}">${pyMode?'Back to PYQ Practice':'Start another test'}</button>`;
 }
 restoreTest();
 if(activeTest)showPaused();else home();

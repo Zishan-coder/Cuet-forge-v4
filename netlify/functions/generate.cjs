@@ -12,7 +12,7 @@ const {
 
 const chapters = require("../../chapters.json");
 
-const VERSION = "forge-v51-r1";
+const VERSION = "forge-mock-v55";
 const optionKey = s => String(s ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
 
 const cooldown = new Map();
@@ -855,40 +855,6 @@ Generate exactly ${requested} questions.
   return accepted;
 }
 
-// Hand-adapted from CUET UG 2024. Source keys correspond to the review links.
-// Each row: paper, question, chapter matcher, type, difficulty, stem, choices (key first), explanation.
-const past=[
-["P",1,/electricchargesandfields|^electrostatics$/, "Mixed","Medium","Two point charges in vacuum are a distance d apart. Both charges double. What separation restores the original force magnitude?",["2d","4d","d/2","√2 d"],["Both charges double. Initial separation = d.","New separation r","F ∝ |q₁q₂|/r²","The charge product becomes four times as large.","4/r² = 1/d², so r = 2d."]],
-["P",33,/electricchargesandfields|^electrostatics$/,"Theory","Easy","The transfer of integral number of ____________ is one of the evidence of quantization of electric charge.",["electrons","neutrons","nuclei","photons"],["Each electron carries charge −e.","Gaining or losing whole electrons changes the net charge in integer multiples of e."]],
-["P",35,/electricchargesandfields|^electrostatics$/,"Numerical","Difficult","A copper sphere of diameter 1 cm stays suspended in oil in an upward field of 600π V/m. The densities of copper and oil are 8 and 0.8 g/cm³. Find its charge using g = 10 m/s².",["20 μC","−20 μC","2 μC","200 μC"],["r = 0.005 m, density difference = 7200 kg/m³, E = 600π V/m","Charge q","qE = (ρCu − ρoil) × (4πr³/3) × g","q = 7200 × 4π × (0.005)³ × 10 / (3 × 600π)","q = 2 × 10⁻⁵ C. It is positive because the electric force must act upwards."]],
-["P",2,/potentialandcapacitance|^electrostatics$/,"Mixed","Medium","Capacitors of 2 μF and 3 μF are in series across a battery. In that order, what are the ratios of their voltages and stored energies?",["Both 3:2","Both 2:3","3:2 and 2:3","2:3 and 3:2"],["C₁ = 2 μF, C₂ = 3 μF. Both carry the same charge.","V₁/V₂ and U₁/U₂","V = Q/C and U = Q²/(2C)","Each ratio is C₂/C₁ = 3/2."]],
-["P",34,/potentialandcapacitance|^electrostatics$/,"Numerical","Difficult","A 4 mm dielectric fills a capacitor’s 4 mm gap. With the slab retained, the gap must grow by 3.2 mm to recover the initial capacitance. Find the dielectric constant.",["5","1.25","4","8"],["Slab thickness = 4 mm, added air gap = 3.2 mm","Dielectric constant K","Effective gap = air gap + slab thickness/K","3.2 + 4/K = 4","K = 4/0.8 = 5."]],
-["P",5,/currentelectricity/,"Numerical","Medium","A 20 V source drives series resistors of 100 Ω and 200 Ω. A voltmeter of resistance 200 Ω is placed across the second resistor. What does it read?",["10 V","13.33 V","20 V","5 V"],["R₁ = 100 Ω, R₂ = Rᵥ = 200 Ω, V = 20 V","Meter reading","Rₚ = R₂Rᵥ/(R₂ + Rᵥ)","Rₚ = 100 Ω. The two equal series sections share the voltage equally.","Vᵥ = 20/2 = 10 V."]],
-["P",36,/currentelectricity/,"Theory","Easy","How does the magnitude of electron drift velocity in a metal wire change on heating at constant voltage? Assume fixed dimensions and carrier density.",["Decreases","Increases","Remains fixed","Immediately becomes zero"],["Heating increases the resistance of a metal, lowering current at fixed voltage.","Since I = neAv, the drift speed also falls."]],
-["P",13,/electromagneticinduction/,"Numerical","Easy","The current in one coil rises from zero to 10 A in 0.25 s. The linked flux in a nearby coil changes by 15 Wb-turn. Find their mutual inductance.",["1.5 H","0.67 H","6 H","3.75 H"],["Change in flux linkage = 15 Wb-turn, ΔI = 10 A","Mutual inductance M","M = Δ(flux linkage)/ΔI","M = 15/10 = 1.5 H."]],
-["C",6,/electrochemistry/,"Numerical","Medium","How many moles of electrons are released by completely oxidising 67.2 L of hydrogen at STP? Take the molar volume as 22.4 L/mol.",["6 mol","3 mol","2 mol","4 mol"],["Hydrogen volume = 67.2 L, molar volume = 22.4 L/mol","Moles of electrons","H₂ → 2H⁺ + 2e⁻","n(H₂) = 67.2/22.4 = 3 mol","n(e⁻) = 2 × 3 = 6 mol."]],
-["C",13,/dfblock|dandfblock/,"Theory","Easy","Which metal has the highest oxidation state in the first row transition series?",["Mn","Cr","Fe","V"],["Manganese reaches +7 in permanganate.","The four oxygen atoms contribute −8, giving Mn an oxidation state of +7 in MnO₄⁻."]],
-["C",15,/^solutions$/,"Theory","Easy","Classify camphor dissolved in nitrogen by the usual physical states of the solute and solvent, respectively.",["Solid in gas","Gas in gas","Liquid in gas","Solid in liquid"],["Camphor is ordinarily solid and nitrogen is gaseous.","The first state describes the solute and the second the solvent."]],
-["C",18,/^solutions$/,"Numerical","Medium","At 50 °C the pure vapour pressures of A and D are 500 and 800 mm Hg. Their ideal mixture boils at this temperature under 700 mm Hg. What is the mole percentage of D?",["66.67%","33.33%","50%","75%"],["P°A = 500, P°D = 800, P = 700 mm Hg","Mole percentage of D","P = (1 − xD)P°A + xD P°D","700 = 500 + 300xD","100xD = 66.67%."]],
-["C",22,/chemicalkinetics/,"Theory","Easy","A reaction has a rate constant of 2 × 10⁻² s⁻¹. What is its order?",["First","Zero","Second","One-half"],["The unit of the rate constant contains only inverse time.","This happens when the concentration factor cancels for a first-order reaction."]],
-["M",3,/linearprogramming/,"Numerical","Medium","The objective ax + by has the same maximum at (8, 2) and (4, 6). If a and b are nonnegative and ab = 25, find the maximum.",["50","60","40","80"],["Two maximisers and ab = 25","Maximum objective value","8a + 2b = 4a + 6b","Hence a = b. Their product gives a = b = 5.","8 × 5 + 2 × 5 = 50."]],
-["M",5,/probability/,"Numerical","Medium","A fair die is rolled three times independently. Find the probability that both initial rolls exceed 4 and the last roll is below 4.",["1/18","1/12","1/9","1/6"],["Two favourable faces on each initial roll and three on the last","Probability of the sequence","Multiply the independent probabilities.","(2/6)² × (3/6) = 1/18."]],
-["M",10,/matrices/,"Theory","Medium","For symmetric square matrices A and B of equal size, which property must AB − BA have?",["Skew-symmetry","Invertibility","Positive determinant","Trace equal to 1"],["Transposing a product reverses its factors.","(AB − BA)ᵀ = BA − AB = −(AB − BA), which defines skew-symmetry."]],
-["M",11,/determinants/,"Numerical","Easy","If A is a square matrix of order 4 and |A| = 4, then |2A| will be:",["64","8","16","4"],["Order = 4, det(A) = 4","det(2A)","det(kA) = kⁿ det(A) for order n","2⁴ × 4 = 64."]],
-["M",13,/applicationsofderivatives/,"Mixed","Medium","Find the smallest b that makes x² + bx + 1 increasing throughout [1, 2].",["−2","0","5","−4"],["f(x) = x² + bx + 1 on [1, 2]","Least b","f′(x) = 2x + b ≥ 0","The smallest derivative occurs at x = 1.","2 + b ≥ 0 gives b ≥ −2."]],
-["M",14,/probability/,"Numerical","Easy","Two fair dice are rolled. What is the expected number of dice showing four?",["1/3","5/9","4/7","3/8"],["n = 2, p = 1/6","Expected number of fours","E(X) = np","2 × 1/6 = 1/3."]]
-];
-function matchesPast(subject,allowed,type,level){
- const paper=({physics:"P",chemistry:"C",math:"M",maths:"M",mathematics:"M"})[canonical(subject)];
- const out=[];
- for(const [key,no,re,t,l,q,opts,steps] of past){
-   if(key!==paper||type!==t||level!==l)continue;
-   const c=allowed.find(name=>re.test(canonical(name)));
-   if(c)out.push({q,c,type,pattern:q,opts,steps,correct:opts[0],format49:true,finalAnswer:opts[0],pyq:{year:2024,paper,no,original:["P33","C13","M11"].includes(key+no)}});
- }
- return out;
-}
-
 const physicsRules="Physics: every stem and solution must be fully usable without any image. Describe positions, polarity, dimensions, angles and connections in words. Never refer to a supplied diagram, table, figure or graph. Do NOT generate visual, graph or drawing data. Set optionalDiagram to true only when a sketch of the given setup or a plot of supplied data would materially help. Do not label any question as a previous exam question.";
 async function getSketch(id){
  const limit=Date.now()+22000;
@@ -967,6 +933,7 @@ exports.handler = async event => {
   try {
     const body = JSON.parse(event.body || "{}");
     if(body.action==="diagram")return await getSketch(String(body.id||""));
+    if(body.action)return reply(400,{error:"Unsupported action"});
 
     const {
       subject,
@@ -1026,7 +993,6 @@ exports.handler = async event => {
       try{
         await collection.doc(hash(norm(q.q))).create({
           subject,c:q.c,q:q.q,pattern:q.pattern,type,level,optionalDiagram:!!q.optionalDiagram,
-          ...(q.pyq?{pyq:q.pyq}:{}),
           created:FieldValue.serverTimestamp()
         });
         return true;
@@ -1040,14 +1006,6 @@ exports.handler = async event => {
     };
     // A reserve question has never been delivered. Claim it through the
     // same history collection, so concurrent callers cannot use the same stem.
-    for(const item of matchesPast(subject,allowed,type,level)){
-      if(delivered.length>=desired)break;
-      if(history.some(old=>duplicateQuestion(old,item)))continue;
-      if(subject==="Physics")item.physicsText=true;
-      if(subject==="Physics")item.optionalDiagram=helpfulSketch(item.q);
-      if(await claim(item)){delivered.push(item);history.push(item)}
-    }
-    const pastCount=delivered.length;
     const available=[], stale=[];
     for(const doc of pool.docs){
       const data=doc.data();
@@ -1074,7 +1032,7 @@ exports.handler = async event => {
       }
     }
     if(stale.length)await Promise.all(stale.map(remove));
-    const reserveHits=delivered.length-pastCount;
+    const reserveHits=delivered.length;
     if(delivered.length<desired){
       let generated=[];
       let failure;

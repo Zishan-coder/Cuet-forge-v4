@@ -12,7 +12,7 @@ const {
 
 const chapters = require("../../chapters.json");
 
-const VERSION = "forge-mock-v55";
+const VERSION = "forge-cuet-v56";
 const optionKey = s => String(s ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
 
 const cooldown = new Map();
@@ -582,10 +582,34 @@ function noveltyBrief(history, allowed) {
   });
 }
 const lenses={
-  Theory:["distinguish two closely related concepts","infer a conclusion from a precise observation","evaluate competing statements","identify a counterexample or exceptional case","compare boundary conditions","interpret a qualitative trend or diagram","predict the effect of changing a constraint","test assumptions behind a law","distinguish necessary from sufficient conditions","identify and explain a conceptual misconception","compare two experimental setups","infer a property from indirect evidence"],
-  Numerical:["solve an inverse problem from observations","combine two relevant principles","determine an unknown constraint or threshold","interpret a plot or data table","compare two distinct scenarios quantitatively","reason about a nonstandard arrangement","derive a ratio from simultaneous conditions","calculate an intermediate result then infer another quantity","use limiting conditions or piecewise cases","find an unknown from consistency conditions","analyze an experimental measurement","apply a relevant relation to a new physical or mathematical context"],
-  Mixed:["use numerical evidence to assess a claim","interpret data then predict a conceptual consequence","compare two cases and calculate a discriminating quantity","test which assumption is consistent with computed results","connect a diagram with a calculated implication","identify an error in reasoning through calculation","infer the governing concept from measured quantities","predict a qualitative change from a quantitative constraint","evaluate an assertion and its numerical consequence","reason about a boundary case and compute a result","select a model consistent with a numerical observation","compare two proposed methods and compute the result"]
+ Theory:["recognize a textbook property","interpret a familiar observation","identify the correct unit or definition","read a simple trend","predict the direction of change","identify a standard example","check a common misconception"],
+ Numerical:["direct substitution","a simple proportional change","read a single graph value","evaluate a standard expression","find one unknown by rearrangement","compare a simple ratio","apply a familiar textbook result"],
+ Mixed:["link a sign to its meaning","match a short calculation to a statement","interpret a measured value","predict a trend from a ratio","connect a graph reading to a property","identify the meaning of a computed value"]
 };
+const profiles={
+ Easy:{words:48,work:2,target:"20–40 seconds. Direct NCERT recall or one substitution. No hidden conversion or tricky distractors."},
+ Medium:{words:64,work:3,target:"40–65 seconds. Standard CUET pace. One familiar concept, one application, at most one simple rearrangement or conversion. Use direct tasks for most items."},
+ Difficult:{words:80,work:4,target:"60–90 seconds. Upper CUET range. At most two familiar linked operations in the same chapter. Test a common misconception or a subtle distinction."}
+};
+function scopeHint(subject){
+ if(subject==="Physics")return "Use simple ratios, standard formulae and familiar geometry. No calculus or derivations. For Gauss law applications use only an infinite straight wire, an infinite uniform plane sheet or a uniformly charged thin spherical shell. No solid volume charge sphere field problems.";
+ if(subject==="Chemistry")return "Use NCERT properties, standard single reactions, simple stoichiometry or direct physical chemistry formulas. No synthesis puzzles or obscure exceptions. Provide any necessary nonstandard log values.";
+ return "Use a familiar textbook operation, simple numbers or a standard identity. Calculus only in relevant chapters. Avoid long expansions, nested substitutions, parameter puzzles and multiple case splits.";
+}
+function checkLoad(q,subject,level){
+ const p=profiles[level];
+ const words=s=>s.trim().split(/\s+/).length;
+ if(words(q.q)>p.words || q.opts.some(o=>words(o)>30) ||
+   (q.type!=="Theory" && q.steps.length>3+p.work))throw Error("Exceeds mock workload");
+ if(/\b(?:JEE|olympiad|lagrange multipliers?|eigenvalues?|eigenvectors?|residue theorem|fourier transform|laplace transform)\b/i.test(q.q))
+   throw Error("Outside practice scope");
+ if(subject==="Physics"){
+  const stem=q.q.replace(/[‑–—]/g,"-");
+  if(/[∫∮]/.test(stem)||/\b(?:integrate|differentiate|integration by parts|non[- ]uniform charge density)\b/i.test(stem)||
+   (/\bsphere\b/i.test(stem)&&/\b(?:volume charge|solid non[- ]?conducting|insulating|uniformly charged solid)\b/i.test(stem)&&/\b(?:field|potential|flux)\b/i.test(stem)))
+   throw Error("Outside physics practice scope");
+ }
+}
 function qualityKey(subject,allowed,type,model) {
   return subject+"|"+(allowed.length===1?allowed[0]:"*")+"|"+type+"|"+model;
 }
@@ -651,7 +675,10 @@ async function generateBatch({
     const prompt = `
 Create ${requested} original CUET UG ${subject} MCQs.
 
-Difficulty: ${level}
+Difficulty: ${level}. ${profiles[level].target}
+${scopeHint(subject)}
+Stay in Class XII NCERT CUET UG scope. No JEE or Olympiad puzzles. Use numbers suitable for mental arithmetic. Test one clearly stated quantity or idea. Keep stems within ${profiles[level].words} words and each option within 30 words.
+Before returning each item, solve it mentally and replace anything too time-consuming. Never increase difficulty to satisfy novelty, visual or history constraints. Earlier items are exclusions only, not difficulty examples.
 Question category: ${type}
 
 Allowed chapters:
@@ -660,7 +687,7 @@ ${JSON.stringify(chapterMap)}
 All questions must belong to the requested category.
 
 Theory: conceptual, statement, assertion-reason.
-Numerical: calculations requiring actual reasoning.
+Numerical: short standard calculations.
 Mixed: conceptual application combined with calculation.
 
 Write natural English examination questions.
@@ -669,7 +696,7 @@ Write proper scientific units. Use Unicode mathematical notation throughout the 
 Avoid formula hints in question wording.
 Every question must be self-contained, including any supplied visual.
 ${subject==="Physics"?physicsRules:`Use genuine visual interpretation questions whenever relevant, especially graphs in Maths, motion/electricity/optics diagrams in Physics, and molecular geometry, bonding and reaction graphs in Chemistry. Aim for one or more visual questions in a batch when appropriate to the chapter and category. Do not force a graphic onto a purely textual question. The visual must contain necessary data, not reveal the answer. Never refer to a missing visual.
-${wantVisual?'Make the FIRST question depend on a visual. Include the matching visual object. For molecular chemistry prefer a structural formula. For other chapters use a relevant plot, experimental schematic or geometric diagram.':'Include a visual when it improves the question.'}
+${wantVisual?'Use a simple visual for the first question only if appropriate. Include the matching visual object. For molecular chemistry prefer a structural formula. For other chapters use a relevant plot, experimental schematic or geometric diagram.':'Include a visual when it improves the question.'}
 For EVERY item, even theory questions, include a labelled visual if the student needs to picture positions, directions or geometry. This applies even when the stem never mentions a figure and another question already has a visual. Show initial conditions only, not the requested outcome. Draw source charges, relevant axes, midpoint and test position for dipole setups. Specify polarity explicitly when it affects the answer. Use a physical sketch for charge arrangements, circuits and ray optics, a labelled plot for bounded regions or intersections, and a structural formula for organic connectivity. Match the labels and units to the stem. If the setup cannot be drawn reliably, choose a different question.
 Never refer to an absent figure, Fig., table, scheme or structure. Do not refer to visuals in answer choices. For text-only items describe everything explicitly.
 Three supported visual formats. Omit visual for text-only items.
@@ -685,7 +712,7 @@ Use exactly four distinct answer options.
 Only one option may be correct.
 Solve each question carefully.
 Solve first. Copy the exact resulting option TEXT into finalAnswer and its original letter into correct. Independently check the calculation, sign, units and assumptions. If ambiguous, replace the question. Never mention option letters or step numbers in explanations. Do not discuss distractors.
-${type==="Theory"?"Write exactly 3 brief natural sentences in steps, one sentence per string. Explain the reasoning in plain words in under 55 words total.":"steps is an ordered array. First string lists the given data with units, second names the unknown, third is the formula or principle, remaining 1–5 strings show substitution, calculation and conclusion line by line. No headings. Keep each line short. For Mixed include the conceptual reason."}
+${type==="Theory"?"Write exactly 3 brief natural sentences in steps, one sentence per string. Explain the reasoning in plain words in under 55 words total.":"steps is an ordered array. First string lists the given data with units, second names the unknown, third is the formula or principle, remaining 1–${profiles[level].work} strings show substitution, calculation and conclusion line by line. No headings. Keep each line short. For Mixed include the conceptual reason."}
 
 Use distinct concepts and solution methods. Each pattern must describe the specific reasoning task, not just the chapter or formula. Vary the unknown quantity, reasoning direction, constraints and conceptual application. Avoid near-identical templates.
 Choose different underrepresented syllabus subtopics and specific tasks before writing the questions. Do not repeat the same solution path with changed values, notation or wording. A broad concept can recur only when the task and reasoning are genuinely different. For each question use a different relevant reasoning lens, choosing from these suggestions: ${Array.from({length:5},(_,i)=>approaches[(sequence*3+attempt*2+i)%approaches.length]).join(" | ")}.
@@ -693,7 +720,7 @@ Stay inside the allowed CUET chapters and difficulty. If a suggested lens does n
 Variation seed: ${crypto.randomBytes(4).toString("hex")}
 Do not merely change numerical values.
 
-The following compact catalogue lists previous reasoning tasks to EXCLUDE. # stands for any number. Never regenerate these tasks even with different numbers or phrasing. The latest stems are included for context. Use unexplored combinations of concepts, constraints and question formats instead.
+The following compact catalogue lists previous reasoning tasks to EXCLUDE. # stands for any number. Never regenerate these tasks even with different numbers or phrasing. The latest stems are included for context. Choose a fresh textbook skill or observation at the same level.
 ${noveltyBrief([...history,...accepted],allowed)}
 ${feedback.length?"Previous attempt collided with these tasks. Choose completely different tasks: "+JSON.stringify(feedback.slice(-18)):""}
 
@@ -798,6 +825,7 @@ Generate exactly ${requested} questions.
             type,subject==="Physics"
           );
 
+          checkLoad(q,subject,level);
           const duplicate = [
             ...history,
             ...accepted
@@ -973,7 +1001,7 @@ exports.handler = async event => {
 
     const collection = db.collection("forgeQuestions");
     const reserve = db.collection("forgeReserveV49");
-    const bucket=hash(JSON.stringify([subject,chapter,level,type]));
+    const bucket=hash(JSON.stringify(["cuet-v56",subject,chapter,level,type]));
     const extra=Number.isInteger(body.extra)?Math.max(0,Math.min(2,body.extra)):0;
     const desired=count+extra;
     const [snapshot,pool]=await Promise.all([
@@ -1014,6 +1042,7 @@ exports.handler = async event => {
         if(data.bucket!==bucket||data.subject!==subject||data.level!==level||
            data.type!==type||!allowed.includes(data.question?.c)||data.question?.type!==type)throw Error("Invalid reserve scope");
         q=normalize(data.question,allowed,type,subject==="Physics");
+        checkLoad(q,subject,level);
       }catch{stale.push(doc.ref);continue}
       if(history.some(old=>duplicateQuestion(old,q))){stale.push(doc.ref);continue}
       if(available.some(old=>duplicateQuestion(old.q,q)))continue;

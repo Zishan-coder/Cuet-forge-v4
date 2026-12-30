@@ -374,6 +374,15 @@ svg {
 .worked section:last-child{background:#ecfdf5;color:#065f46;border:none;border-radius:0 0 16px 16px;font-weight:700}
 .worked section:last-child b{color:inherit}
 .worked div+div{margin-top:5px}
+.testNav .palette{grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:9px;margin:14px 0 4px}
+.testNav .palette button{position:relative;font-weight:650}
+.testNav .done{background:#1d4ed8;color:white;border-color:#1d4ed8}
+.testNav [aria-current],.navKey .here{outline:2px solid #6d28d9;outline-offset:2px}
+.testNav .flag::after{content:"★";position:absolute;right:-4px;top:-6px;font-size:13px;line-height:17px;width:17px;border-radius:50%;background:#fcd34d;color:#713f12}
+.navKey,.navKey span{display:flex;align-items:center;gap:8px}
+.navKey{font-size:13px;color:#334155;flex-wrap:wrap;gap:10px 16px;margin:14px 0}
+.navKey i{width:13px;height:13px;background:white;border:1px solid #94a3b8;border-radius:4px}
+.testNav .jump{width:100%;margin-top:12px;background:#eff6ff;color:#1e40af;font-weight:650;border-color:#bfdbfe}
 </style>
 </head>
 
@@ -1656,6 +1665,26 @@ function tick() {
   }
 }
 
+function jumpUnanswered(){
+  if(!activeTest||paused)return;
+  for(let step=1;step<qs.length;step++){
+    const next=(idx+step)%qs.length;
+    if(answers[next]===undefined){idx=next;render();return}
+  }
+}
+function navigatorPanel(){
+  const left=qs.filter((_,i)=>answers[i]===undefined).length;
+  const other=left-(answers[idx]===undefined?1:0);
+  return `<details class="panel testNav">
+    <summary>Question navigator · ${left} unanswered</summary>
+    <div class="navKey"><span><i class="done"></i>Answered</span><span><i></i>Unanswered</span><span><i class="here"></i>Current</span><span>★ Review later</span></div>
+    <div class="palette">${qs.map((_,i)=>{
+      const done=answers[i]!==undefined,flag=marked.has(i);
+      return `<button type="button" class="${done?'done':'blank'}${flag?' flag':''}" ${i===idx?'aria-current="step"':''} aria-label="Question ${i+1}, ${done?'answered':'unanswered'}${flag?', marked for review':''}" onclick="idx=${i};render()">${i+1}</button>`;
+    }).join('')}</div>
+    ${other>0?'<button type="button" class="jump" onclick="jumpUnanswered()">Next unanswered →</button>':'<p role="status">'+(left?'Only this question is unanswered.':'All questions answered.')+'</p>'}
+  </details>`;
+}
 function render() {
 
   const q = qs[idx];
@@ -1672,9 +1701,7 @@ function render() {
     </div>
     <p>${Object.keys(answers).length}/${qs.length} answered · ${storageOK?"Auto-save on":"Storage unavailable — keep tab open"}</p>
     <div class="progress"><i style="width:${Object.keys(answers).length*100/qs.length}%"></i></div>
-    <details class="panel"><summary>Question navigator · ${idx+1}/${qs.length}</summary>
-      <div class="palette">${qs.map((_,i)=>`<button class="${i===idx?'active':answers[i]!==undefined?'answered':''} ${marked.has(i)?'marked':''}" onclick="idx=${i};render()">${i+1}</button>`).join('')}</div>
-    </details>
+    ${navigatorPanel()}
     <div class="panel">
       <span class="tag">Question ${idx+1}/${qs.length} · ${esc(q.type)}</span>
       <small style="display:block">${esc(q.c)}</small>

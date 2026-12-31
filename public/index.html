@@ -397,14 +397,14 @@ svg {
   <div id="app"></div>
 
   <footer>
-    Independent practice · AI-generated questions may
-    contain errors · Question history is saved on the server.
+    Independent practice · Questions may contain errors · History is linked to this browser. Clearing site data resets your profile.
   </footer>
 </main>
 
 <script src="data.js"></script>
 
 <script>
+
 
 const app = document.querySelector("#app");
 
@@ -464,6 +464,38 @@ let remainingMs = 1440000;
 let storageOK = true;
 let lastSaved = 0;
 const SESSION_KEY = "forgeActiveV41";
+let browser61="";
+function profile61(){
+ if(browser61)return browser61;
+ try{
+  const key="forgeBrowser61";
+  let id=localStorage.getItem(key);
+  if(!/^[a-f0-9]{48}$/.test(id||"")){
+   id=Array.from(crypto.getRandomValues(new Uint8Array(24)),n=>n.toString(16).padStart(2,"0")).join("");
+   localStorage.setItem(key,id);
+   if(localStorage.getItem(key)!==id)throw Error();
+  }
+  return browser61=id;
+ }catch{throw Error("Enable site storage to keep your personal question history.")}
+}
+const pending63="forgePendingV65",statsKey63="forgeStats61";
+function readStats61(){
+ try{return JSON.parse(localStorage.getItem(statsKey63)||'{}')||{}}catch{return {}}
+}
+function record61(){
+ if(!activeTest)return;
+ const stats=readStats61();
+ const s=stats[subject]||{tests:0,answered:0,skipped:0,correct:0};
+ s.tests++;
+ qs.forEach((q,i)=>{if(status(i)==='Skipped')s.skipped++;else s.answered++;if(status(i)==='Correct')s.correct++});
+ stats[subject]=s;
+ try{localStorage.setItem(statsKey63,JSON.stringify(stats))}catch{}
+}
+function stats61(){
+ const s=readStats61()[subject];
+ return '<small style="display:block;margin-top:12px">'+esc(subject)+' · This browser · '+(s?Number(s.answered)+' attempted · '+Number(s.skipped)+' skipped · '+Number(s.tests)+' tests':'New practice history')+'</small>';
+}
+
 function saveTest() {
   if (!activeTest) return;
   try {
@@ -593,6 +625,7 @@ function home() {
       <p>
         Choose a subject and chapter.
         Build accuracy one test at a time.
+        ${stats61()}
       </p>
     </section>
 
@@ -706,8 +739,8 @@ function home() {
       <b>Fresh question policy</b>
 
       <p>
-        Questions are generated in small batches
-        and checked against saved question history.
+        Choose a difficulty and question mix. Questions are shuffled before each test.
+        Your saved test and question history are linked to this browser.
         After 15 questions, you can pause preparation and start a shorter test.
       </p>
 
@@ -725,7 +758,7 @@ function choose(s) {
 function savePreparation() {
   try {
     localStorage.setItem(
-      "forgePendingV4",
+      pending63,
       JSON.stringify(preparation)
     );
   } catch {}
@@ -735,7 +768,7 @@ function clearPreparation() {
   preparation = null;
 
   try {
-    localStorage.removeItem("forgePendingV4");
+    localStorage.removeItem(pending63);
   } catch {}
 }
 
@@ -747,11 +780,11 @@ function discardPreparation() {
 }
 
 function validQuestion(q, type) {
-  if(q?.format49 && !q.diagramId && !q.physicsText && needsFigure(q.q)&&!q.visual&&!q.graph)return false;
+  if(q?.format49 && q.worked!==false && !q.bankId && !q.diagramId && !q.physicsText && needsFigure(q.q)&&!q.visual&&!q.graph)return false;
   if (q?.visual != null) { try { validateVisual(q.visual); } catch { return false; } }
   return q &&
     typeof q.q === "string" &&
-    q.q.trim().length >= 12 &&
+    q.q.trim().length >= (q.bankId||q.worked===false?8:12) &&
     q.type === type &&
     typeof q.c === "string" &&
     Array.isArray(q.opts) &&
@@ -803,15 +836,15 @@ function validSavedPreparation(p) {
   return true;
 }
 
-try {
+function restorePending63(){try {
   const old = JSON.parse(
-    localStorage.getItem("forgePendingV4") || "null"
+    localStorage.getItem(pending63) || "null"
   );
 
   if (validSavedPreparation(old)) {
     preparation = old;
   }
-} catch {}
+} catch {}}
 
 function countType(type) {
   return preparation.questions.filter(
@@ -826,7 +859,7 @@ function progress(message) {
   app.innerHTML = `
     <div class="panel generation">
 
-      <span class="tag">AI Question Engine</span>
+      <span class="tag">CUET Forge · Practice</span>
 
       <div class="loader"></div>
 
@@ -901,7 +934,7 @@ function readyButton(){
 }
 function launchReady(){
     const n=preparation?.questions?.length||0;
-    if(activeTest||n<MIN_READY||n>20||(generating&&n<20)||!validSavedPreparation(preparation))return;
+    if(activeTest||n<MIN_READY||n>20||(n===20&&preparation.baseCount!==10)||(generating&&n<20)||!validSavedPreparation(preparation))return;
     targets={...savedMix(preparation)};
     ({subject,chapter,level}=preparation);
     qs = shuffle(
@@ -1000,7 +1033,8 @@ async function requestBatch(type, count, signal, extra=0, sequence=0, budget=260
           subject: preparation.subject,
           chapter: preparation.chapter,
           level: preparation.level,
-          type, extra, sequence,
+          type, sequence, profile:profile61(),
+          remaining:type==="set"?Object.fromEntries(kinds.map(t=>[t,targets[t]-countType(t)])):undefined,
           wantVisual: preparation.subject!=="Physics"&&!preparation.questions.some(q=>q.visual||q.graph),
           count
         }),
@@ -1037,7 +1071,7 @@ async function requestBatch(type, count, signal, extra=0, sequence=0, budget=260
     }
 
     if (
-      !data.questions.every(q => validQuestion(q,type))
+      !data.questions.every(q => kinds.includes(q.type)&&validQuestion(q,type==="set"?q.type:type))
     ) {
       throw Error(
         "The server returned invalid question data."
@@ -1075,6 +1109,7 @@ function similarQuestion(a,b) {
 
 function duplicateQuestion(old, q) {
   if (old.c && old.c !== q.c) return false;
+  if(old.bankId&&q.bankId)return old.bankId===q.bankId||old.q===q.q;
   if (similarQuestion(old.q, q.q)) return true;
   const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/\d+(?:\.\d+)?/g,'#').replace(/[^\p{L}#]+/gu,' ').trim();
   const a = norm(old.pattern), b = norm(q.pattern);
@@ -1117,7 +1152,7 @@ async function start() {
     chapter,
     level,
     mix: {...draft},
-    questions: []
+    questions: [],baseCount:0
   };
 
   savePreparation();
@@ -1144,18 +1179,33 @@ async function resumePreparation() {
 
     progress("Connecting to the question engine");
 
-    // Share remaining slots. Keep successful work even when a sibling request fails.
+    const started=Date.now(),stopAt=started+60000;
+    let base=preparation.baseCount||0;
+    if(base<10){
+      try{
+        const items=await requestBatch("set",10-base,signal,0,0,stopAt-Date.now());
+        if(signal.aborted)return;
+        for(const q of items){
+          if(base>=10||countType(q.type)>=targets[q.type])continue;
+          if(preparation.questions.some(old=>questionKey(old)===questionKey(q)))continue;
+          preparation.questions.push(q);base++;
+        }
+        preparation.baseCount=base;
+        savePreparation();progress(preparation.questions.length+' questions ready');
+      }catch(e){if(base<5||e.status!==422)throw e}
+    }
+    if(base<5)throw Error("Try a different chapter, difficulty or question mix.");
+    const totalOpen=()=>10+base-preparation.questions.length-kinds.reduce((n,t)=>n+reserved[t],0);
     const reserved={Theory:0,Numerical:0,Mixed:0};
     const errors={Theory:0,Numerical:0,Mixed:0};
     const until={Theory:0,Numerical:0,Mixed:0};
     const reasons={};
     let fatal="", sequence=Math.floor(Math.random()*997);
-    const started=Date.now();
-    const stopAt=started+60000;
+
     const free=t=>targets[t]-countType(t)-reserved[t];
     async function worker(){
       while(!fatal&&!signal.aborted){
-        const open=kinds.filter(t=>free(t)>0&&errors[t]<5);
+        const open=kinds.filter(t=>totalOpen()>0&&free(t)>0&&errors[t]<2);
         if(Date.now()>=stopAt-3500)return;
         if(!open.length){
           // A worker that owns slots may return a partial batch. Remain
@@ -1169,7 +1219,7 @@ async function resumePreparation() {
           await delay(Math.min(400,Math.max(10,Math.min(...open.map(t=>until[t]))-now)));
           continue;
         }
-        const count=Math.min(free(type),5);
+        const count=Math.min(free(type),5,totalOpen());
         const extra=0;
         reserved[type]+=count+extra;
         try {
@@ -1186,11 +1236,12 @@ async function resumePreparation() {
             throw Error('Repeated question batch received.');
           }
           savePreparation();errors[type]=0;until[type]=0;
-          progress(preparation.questions.length+' questions validated');
+          progress(preparation.questions.length+' questions ready');
         }catch(err){
           if(signal.aborted)return;
           const message=err.name==='AbortError'?'The request timed out. Your completed questions are saved.':err.message||'Request failed';
           reasons[type]=message;
+          if(err.status===422){errors[type]=5;continue}
           if([401,403,429].includes(err.status)||/configuration|environment variable|firebase service account|invalid chapter selection/i.test(message)||/^HTTP (401|403|429)(?:\s|:|$)/i.test(message)){
             fatal=message;return;
           }
@@ -1204,10 +1255,10 @@ async function resumePreparation() {
     if(signal.aborted && preparation.questions.length<20)throw Error('Preparation paused.');
     const missing=kinds.filter(t=>countType(t)<targets[t]);
     if(missing.length){
-      const msg=fatal||results.find(r=>r.status==="rejected")?.reason?.message||reasons[missing[0]]||"Generation is taking longer than usual.";
+      const msg=base<10?"Not enough unseen questions matched this selection. You can start a shorter test.":fatal||results.find(r=>r.status==="rejected")?.reason?.message||reasons[missing[0]]||"Generation is taking longer than usual.";
       throw Error(missing.map(t=>(targets[t]-countType(t))+' '+t.toLowerCase()).join(', ')+' remaining. '+msg);
     }
-    if (preparation.questions.length !== 20) {
+    if (preparation.questions.length !== 20 || base!==10) {
       throw Error("Incomplete test.");
     }
 
@@ -1434,19 +1485,19 @@ function notation(value){
  .replace(/(^|[^a-zA-Z])\\?([a-zA-Z]+)(?![a-zA-Z])/g,(all,left,w)=>{
    const k=w.toLowerCase();
    if(!Object.hasOwn(greek,k))return all;
-   if(k==="nu"&&w==="NU")return all;
+   if(w===w.toUpperCase()||/[₀-₉]/.test(all))return all;
    return left+(Object.hasOwn(upper,w)?upper[w]:greek[k]);
  })
  .replace(/\b([A-Za-z])\s+dot\s+(?=d?[A-Z]\b)/g,"$1 · ")
  .replace(/\b(?:square root of|sqrt)\s*(?=\()/gi,"√")
  .replace(/\*\*(?=[+-]?\d)/g,"^")
  .replace(/([\p{L}\d)\]])\s*([_^])\s*(?:\{([+-]?\d+)\}|\(([+-]?\d+)\)|([+-]?\d+)(?![.\d]))/gu,(_,x,op,a,b,c)=>x+power(a||b||c,op==="_"))
- .replace(/\s*\*(?!\*)\s*/g," × ")
+ .replace(/([\d)\]]|\p{L})(?:[ \t]+\*[ \t]*|\*(?![ \t]+\p{L})[ \t]*)(?=[\d(\[]|\p{L})/gu,"$1 × ")
  .replace(/(\d)\s*Vm\b/g,"$1 V·m")
  .replace(/(\d)\s*V\s+(?:×|·)\s*m\b/g,"$1 V·m")
  .replace(/(\d)\s*ohms?\b/gi,"$1 Ω");
 }
-function mathText(s){return esc(notation(s))}
+function mathText(s){return esc(notation(s)).replace(/\r?\n/g,"<br>")}
 function helpfulSketch(stem){
  const s=String(stem).toLowerCase().replace(/\s+/g," ");
  const has=re=>re.test(s);
@@ -1511,9 +1562,11 @@ function radialFigure({n,equal},review){
 
 function diagram(q,reviewing=false){
  const tag="";
+ if(subject==="Chemistry"&&typeof q.png61==="string"&&/^iVBORw0KGgo[a-zA-Z0-9+/=]+$/.test(q.png61))
+   return tag+'<figure class="question-visual"><img style="display:block;max-width:100%;height:auto;margin:auto" alt="Chemistry figure" src="data:image/png;base64,'+q.png61+'"></figure>';
  if(subject!=="Physics")return tag+inlineDiagram(q);
  const legacy=/test dipole/i.test(q.q)&&/equatorial/i.test(q.q)&&/parallel to the dipole axis/i.test(q.q);
- if(!radialCase(q)&&!q.visual&&!q.graph&&!legacy&&(!q.diagramId||!helpfulSketch(q.q)))return tag;
+ if(!radialCase(q)&&!q.visual&&!q.graph&&!legacy&&(!q.diagramId||(!q.optionalDiagram&&!helpfulSketch(q.q))))return tag;
  const i=qs.indexOf(q);
  return tag+`<div style="margin:12px 0"><button class="wide" type="button" aria-expanded="false" onclick="toggleDiagram(this,${i},${!!reviewing})">See diagram</button><div aria-live="polite" hidden></div></div>`;
 }
@@ -1533,7 +1586,7 @@ async function toggleDiagram(btn,i,reviewing=false){
         if(!q.diagramId)throw Error();
         const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),26000);
         try{
-          const response=await fetch("/.netlify/functions/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"diagram",id:q.diagramId}),signal:ctrl.signal});
+          const response=await fetch("/.netlify/functions/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"diagram",id:q.diagramId,profile:profile61()}),signal:ctrl.signal});
           const data=await response.json();
           if(!response.ok)throw Object.assign(Error(),{friendly:String(data.error||"Diagram unavailable.").slice(0,160)});
           return validateVisual(data.visual);
@@ -1716,11 +1769,12 @@ function status(i){
   if(answers[i]===undefined)return 'Skipped';
   return qs[i].opts[answers[i]]===qs[i].correct?'Correct':'Wrong';
 }
-function finish(){clearTest();filter='All';reviewIndex=0;review();}
+function finish(){record61();clearTest();filter='All';reviewIndex=0;review();}
 function setFilter(f){filter=f;reviewIndex=qs.findIndex((_,i)=>f==='All'||status(i)===f);review();}
 
 function solutionCard(q){
  const lines=q.steps.map(s=>s.replace(/^\s*(?:\*\*)?step\s+\d+\s*[:.\-–)]?\s*(?:\*\*)?\s*/i,''));
+ if(q.bankId||(q.worked===false&&q.type!=="Theory"))return '<div class="worked"><section><b>Solution</b>'+lines.map(v=>'<div>'+mathText(v)+'</div>').join("")+'</section><section><b>Answer</b>'+mathText(q.correct)+'</section></div>';
  const worked=q.format49&&q.type!=='Theory';
  const block=(name,values)=>`<section><b>${name}</b>${values.map(v=>`<div>${mathText(v)}</div>`).join('')}</section>`;
  return `<div class="worked">${worked?block("Given",[lines[0]])+block("To find",[lines[1]])+block("Formula",[lines[2]])+block("Solution",lines.slice(3)):block(q.type==="Theory"?"Explanation":"Solution",lines)}${block("Answer",[q.correct])}</div>`;
@@ -1736,8 +1790,7 @@ function review(){
     ${q?`<div class="panel"><span class="tag">Question ${reviewIndex+1} · ${status(reviewIndex)}</span><h2>${mathText(q.q)}</h2>${diagram(q,true)}${q.opts.map((o,i)=>`<div class="option ${o===q.correct?'correct':answers[reviewIndex]===i?'wrong':''}" style="padding:10px;border-radius:10px"><span class="letter">${String.fromCharCode(65+i)}</span>${mathText(o)} ${o===q.correct?'✓':answers[reviewIndex]===i?'(Your answer)':''}</div>`).join('')}<p>Your answer: ${mathText(q.opts[answers[reviewIndex]]??'Skipped')}</p>${solutionCard(q)}</div>`:'<div class="panel">No questions in this category.</div>'}
     <button class="primary wide" onclick="home()">Start another test</button>`;
 }
-restoreTest();
-if(activeTest)showPaused();else home();
+restorePending63();restoreTest();if(activeTest)showPaused();else home();
 </script>
 </body>
 </html>

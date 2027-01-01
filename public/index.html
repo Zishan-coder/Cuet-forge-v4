@@ -383,6 +383,36 @@ svg {
 .navKey{font-size:13px;color:#334155;flex-wrap:wrap;gap:10px 16px;margin:14px 0}
 .navKey i{width:13px;height:13px;background:white;border:1px solid #94a3b8;border-radius:4px}
 .testNav .jump{width:100%;margin-top:12px;background:#eff6ff;color:#1e40af;font-weight:650;border-color:#bfdbfe}
+.shelf68,.folder68{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;margin:10px 0;text-align:left;padding:16px 17px;color:#3730a3;background:white;border:1px solid #dbe0f1;border-radius:16px}
+.folder68 b,.shelf68 b{background:#eeedff;min-width:44px;border-radius:12px;text-align:center;padding:6px 10px}
+.save68{margin:12px 0}.pin68{color:#4338ca;background:#f4f3ff;border-color:#d4d1fa;padding:10px 15px;min-height:44px}.pin68[data-saved=true]{background:#ecfdf5;color:#047857}.save68 small{display:block;margin:7px 0}
+.id68{margin-top:12px;border:1px solid #dedcff;border-radius:14px;padding:14px;background:#fafaff}.id68 input,.field68{width:100%;font-size:16px;padding:14px 10px;border:1px solid #d0d5e4;border-radius:12px;margin:10px 0;background:#fff;color:#23284c}.id68 input{font:14px monospace;letter-spacing:0}.id68 p{font-size:14px;margin:6px 0}.id68 button{width:100%;color:#4338ca}
+details.panel summary{cursor:pointer;font-weight:600}.art68{display:block;width:100%;height:auto;margin:auto}.question-visual{max-width:100%;overflow:auto}
+#theme69{padding:7px 13px;border-radius:22px;font-weight:650;font-size:15px;min-height:44px}
+@media(max-width:510px){header small{display:none}header{padding-block:9px}}
+html.night{color-scheme:dark;background:#0c1220}
+.night body,.night .actions{background:#0c1220;color:#edf2fc}
+.night :is(header,.panel,.id68,.worked){background:#151f32;border-color:#324159;box-shadow:none}
+.night .hero{background:linear-gradient(125deg,#252750,#141f33);border-color:#39466e}
+.night :is(small,p,footer,.navKey){color:#b6c3da}
+.night :is(.brand,.tag,.step b,.worked b,#clock,a,.mixRow button){color:#b6baff}
+.night :is(button,select,input,.letter,.field68,.id68 input,.navKey i){background:#1c293f;color:#edf2fc;border-color:#415373}
+.night :is(.mixRow,.worked section,.actions,.step){border-color:#354660}
+.night :is(.mixBar,.progress){background:#334157}
+.night :is(.folder68 b,.shelf68 b,button.active,.pin68,.testNav .jump){background:#303764;color:#e0e3ff;border-color:#9299ff}
+.night button.primary{background:#5746d7;color:white;border-color:#8074ff}
+.night .testNav .done{background:#245dde;color:white;border-color:#6696ff}
+.night :is(.testNav [aria-current],.navKey .here){outline-color:#c4b5fd}
+.night .mixTotal{color:#86efca}
+.night .mixTotal.needsChange{color:#fdba91}
+.night :is(.correct,.worked section:last-child,.pin68[data-saved=true]){background:#103a34!important;color:#8ef3cd!important;border-color:#379379!important}
+.night .worked section:last-child b{color:inherit}
+.night :is(.wrong,.error){background:#452332!important;color:#ffb6c0!important;border-color:#b64c61!important}
+.night .skip{background:#273449!important;color:#d7e0f4!important;border-color:#566782!important}
+.night :is(.wrong,.correct,.skip,.active) .letter{background:transparent;color:inherit}
+.night button[onclick*="launchReady"]{color:#d2d7ff!important}
+.night .question-visual{background:white;color:#17233b}
+.night .question-visual figcaption{color:#475569}
 </style>
 </head>
 
@@ -391,6 +421,7 @@ svg {
 <header>
   <span class="brand">◈ CUET Forge</span>
   <small>PCM / Practice Studio</small>
+  <button type="button" id="theme69" aria-label="Dark mode" aria-pressed="false" onclick="theme69(!document.documentElement.classList.contains('night'))">☾ Dark</button>
 </header>
 
 <main>
@@ -433,6 +464,13 @@ function shuffle(arr) {
 const delay = ms =>
   new Promise(resolve => setTimeout(resolve, ms));
 
+function theme69(dark,persist=true){
+ document.documentElement?.classList.toggle("night",dark);
+ const b=document.getElementById("theme69");
+ if(b){b.textContent=dark?"☀ Light":"☾ Dark";b.setAttribute?.("aria-pressed",String(dark))}
+ if(persist)try{localStorage.setItem("forge.theme",dark?"dark":"light")}catch{}
+}
+try{theme69(localStorage.getItem("forge.theme")==="dark",false)}catch{}
 const bankAvailable =
   typeof BANK !== "undefined" &&
   BANK.Physics &&
@@ -507,7 +545,7 @@ function saveTest() {
 function clearTest() {
   try { localStorage.removeItem(SESSION_KEY); } catch {}
   activeTest = false;
-  draft={...defaultMix}; mixMode="Default";
+  draft={...standard69()}; mixMode="Default";
   paused = false;
   clearInterval(timer);
 }
@@ -546,27 +584,48 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseTest()
 window.addEventListener('pagehide',()=>{if(activeTest&&!paused)pauseTest()});
 
 const defaultMix = Object.freeze({Theory:7,Numerical:10,Mixed:3});
+const size69=()=>chapter==="Full subject"?50:20;
+const standard69=()=>size69()===50?{Theory:18,Numerical:25,Mixed:7}:defaultMix;
+const goal69=()=>preparation?totalOf(savedMix(preparation)):size69();
+const bank69=()=>goal69()-10;
+function select69(next){
+ const prev=size69();chapter=next;
+ if(prev!==size69()){
+  if(kinds.includes(mixMode))draft=Object.fromEntries(kinds.map(k=>[k,k===mixMode?size69():0]));
+  else {mixMode='Default';draft={...standard69()}}
+ }
+ home();
+}
+function remaining69(){
+ const rest=Object.fromEntries(kinds.map(t=>[t,targets[t]-countType(t)]));
+ // Keep the V68 server's 20-slot request limit. Preserve remainders for its five-question planner.
+ while(totalOf(rest)>20){
+  const largest=kinds.reduce((a,b)=>rest[a]>=rest[b]?a:b);
+  rest[largest]-=5;
+ }
+ return rest;
+}
 const kinds = Object.keys(defaultMix);
 let targets = {...defaultMix};
 let draft = {...defaultMix};
 let mixMode = "Default";
 function totalOf(m) { return kinds.reduce((n,k)=>n+m[k],0); }
-function validMix(m) {
+function validMix(m,size=size69()) {
   return !!m && typeof m==="object" && !Array.isArray(m) &&
-    Object.keys(m).length===3 && kinds.every(k=>Number.isInteger(m[k])&&m[k]>=0&&m[k]<=20) && totalOf(m)===20;
+    Object.keys(m).length===3 && kinds.every(k=>Number.isInteger(m[k])&&m[k]>=0&&m[k]<=size) && totalOf(m)===size;
 }
 function savedMix(p) { return p.mix===undefined ? defaultMix : p.mix; }
 function mixText(m) { return kinds.map(k=>m[k]+" "+k.toLowerCase()).join(" · "); }
 function sameMix(a,b) { return kinds.every(k=>a[k]===b[k]); }
 function pickMix(mode) {
-  if(mode==="Default") draft={...defaultMix};
-  else if(kinds.includes(mode)) draft=Object.fromEntries(kinds.map(k=>[k,k===mode?20:0]));
+  if(mode==="Default") draft={...standard69()};
+  else if(kinds.includes(mode)) draft=Object.fromEntries(kinds.map(k=>[k,k===mode?size69():0]));
   mixMode=mode;
   document.getElementById("mixBox").innerHTML=mixControls();
   syncMix();
 }
 function changeMix(k,v) {
-  if(!kinds.includes(k)||!Number.isInteger(v)||v<0||v>20)return;
+  if(!kinds.includes(k)||!Number.isInteger(v)||v<0||v>size69())return;
   draft[k]=v;
   syncMix();
 }
@@ -577,29 +636,30 @@ function mixControls() {
   ${mixMode==="Custom"?`<div class="mixRows">${kinds.map(k=>`<div class="mixRow">
   <label for="qty${k}">${k}</label>
   <button id="minus${k}" aria-label="Decrease ${k}" onclick="changeMix('${k}',draft.${k}-1)">−</button>
-  <select id="qty${k}" onchange="changeMix('${k}',Number(this.value))">${Array.from({length:21},(_,n)=>`<option ${n===draft[k]?'selected':''}>${n}</option>`).join("")}</select>
+  <select id="qty${k}" onchange="changeMix('${k}',Number(this.value))">${Array.from({length:size69()+1},(_,n)=>`<option ${n===draft[k]?'selected':''}>${n}</option>`).join("")}</select>
   <button id="plus${k}" aria-label="Increase ${k}" onclick="changeMix('${k}',draft.${k}+1)">+</button>
   </div>`).join("")}</div>`:""}
   <div id="mixReadout" aria-live="polite"></div>`;
 }
 function syncMix(){
-  const n=totalOf(draft), diff=20-n;
+  const n=totalOf(draft), diff=size69()-n;
   for(const k of kinds) {
     const el=document.getElementById("qty"+k);
     if(el){
       el.value=String(draft[k]);
       document.getElementById("minus"+k).disabled=draft[k]===0;
-      document.getElementById("plus"+k).disabled=draft[k]===20;
+      document.getElementById("plus"+k).disabled=draft[k]===size69();
     }
   }
   document.getElementById("mixReadout").innerHTML=
-    `<div class="mixBar" aria-hidden="true">${kinds.map(k=>`<i style="width:${100*draft[k]/Math.max(n,20)}%"></i>`).join("")}</div>
+    `<div class="mixBar" aria-hidden="true">${kinds.map(k=>`<i style="width:${100*draft[k]/Math.max(n,size69())}%"></i>`).join("")}</div>
     <div class="mixLegend">${kinds.map(k=>`<span>${draft[k]} ${k.toLowerCase()}</span>`).join("")}</div>
-    ${mixMode==="Custom"?`<div class="mixTotal ${diff?'needsChange':''}"><b>${n}/20</b> · ${diff?(diff>0?'Add ':'Remove ')+Math.abs(diff)+' question'+(Math.abs(diff)===1?'':'s'):'Ready to start'}</div>`:""}`;
+    ${mixMode==="Custom"?`<div class="mixTotal ${diff?'needsChange':''}"><b>${n}/${size69()}</b> · ${diff?(diff>0?'Add ':'Remove ')+Math.abs(diff)+' question'+(Math.abs(diff)===1?'':'s'):'Ready to start'}</div>`:""}`;
   document.getElementById("beginTest").disabled=!validMix(draft);
 }
 
 function home() {
+  epoch68++;revision68=false;
   clearInterval(timer);
   if (activeTest) { if (!paused) pauseTest(); else showPaused(); return; }
 
@@ -615,6 +675,7 @@ function home() {
   }
 
   app.innerHTML = `
+    <button class="shelf68" onclick="library68()"><span>♡ &nbsp; Saved questions</span><b>${seen68.size||''} ›</b></button>
     <section class="hero">
       <span class="tag">
         PCM Mock Tests
@@ -657,7 +718,7 @@ function home() {
 
       <select
         aria-label="Chapter"
-        onchange="chapter=this.value">
+        onchange="select69(this.value)">
 
         ${["Full subject", ...Object.keys(BANK[subject])]
           .map(c => `
@@ -686,7 +747,7 @@ function home() {
 
       <h2>04 / Question distribution</h2>
       <div id="mixBox">${mixControls()}</div>
-      <p>20 questions · 24 minutes · +5 / −1</p>
+      <p>${size69()} questions · ${size69()*1.2} minutes · +5 / −1</p>
 
       <button
         class="primary wide"
@@ -705,7 +766,7 @@ function home() {
         ${readyButton()}
 
         <p>
-          ${preparation.questions.length}/20 questions ready
+          ${preparation.questions.length}/${goal69()} questions ready
         </p>
 
         <p>
@@ -751,8 +812,7 @@ function home() {
 
 function choose(s) {
   subject = s;
-  chapter = Object.keys(BANK[s])[0];
-  home();
+  select69(Object.keys(BANK[s])[0]);
 }
 
 function savePreparation() {
@@ -798,7 +858,7 @@ function validQuestion(q, type) {
 }
 
 function validSavedPreparation(p) {
-  if (!p || !bankAvailable || !validMix(savedMix(p))) return false;
+  if (!p || !bankAvailable || !(validMix(savedMix(p),20)||(p.chapter==="Full subject"&&validMix(savedMix(p),50)))) return false;
   const targets=savedMix(p);
 
   if (!Object.hasOwn(BANK, p.subject)) {
@@ -816,7 +876,7 @@ function validSavedPreparation(p) {
 
   if (
     !Array.isArray(p.questions) ||
-    p.questions.length > 20
+    p.questions.length > totalOf(targets)
   ) return false;
 
   for (const q of p.questions) {
@@ -865,7 +925,7 @@ function progress(message) {
 
       <h2>Preparing your test</h2>
 
-      <h1>${n}/20</h1>
+      <h1>${n}/${goal69()}</h1>
 
       <div class="progress">
         <i style="width:${n * 5}%"></i>
@@ -921,19 +981,19 @@ function cancelPreparation() {
 
 const MIN_READY=15;
 function retryLabel(n){
- if(n===20)return "Start full test";
+ if(n===goal69())return "Start full test";
  if(!n)return "Retry generation";
- return "Retry for "+(20-n)+" more "+(n===19?"question":"questions");
+ return "Retry for "+(goal69()-n)+" more "+(n===goal69()-1?"question":"questions");
 }
 function readyButton(){
  const n=preparation?.questions.length||0;
- if(n<MIN_READY||n>=20)return "";
+ if(n<MIN_READY||n>=goal69())return "";
  const s=n*72;
  return `<button class="wide" style="margin:12px 0;color:#3730a3;border:1px solid #c7d2fe" onclick="if(!generating&&!activeTest)launchReady()">Start with ${n} questions · ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}</button>`;
 }
 function launchReady(){
     const n=preparation?.questions?.length||0;
-    if(activeTest||n<MIN_READY||n>20||(n===20&&preparation.baseCount!==10&&!preparation.flex67)||(generating&&n<20)||!validSavedPreparation(preparation))return;
+    if(activeTest||n<MIN_READY||n>goal69()||(n===goal69()&&preparation.baseCount!==bank69()&&!preparation.flex67)||(generating&&n<goal69())||!validSavedPreparation(preparation))return;
     targets={...savedMix(preparation)};
     ({subject,chapter,level}=preparation);
     qs = shuffle(
@@ -969,7 +1029,7 @@ function showFailure(message) {
 
       <span class="tag">${message==="Preparation paused."?"Preparation paused":"Preparation interrupted"}</span>
 
-      <h2>${n}/20 questions ready</h2>
+      <h2>${n}/${goal69()} questions ready</h2>
       ${readyButton()}
 
       <div class="progress">
@@ -979,8 +1039,8 @@ function showFailure(message) {
       ${message==="Preparation paused."?"":`<div class="error">${esc(message)}</div>`}
 
       <p>
-        ${n<MIN_READY?"A shorter test needs at least 15 questions.":n<20?"Start now or retry to complete all 20.":"All 20 questions are ready."}
-        ${n>0&&n<20?"Retry keeps your ready questions.":""}
+        ${n<MIN_READY?"A shorter test needs at least 15 questions.":n<goal69()?"Start now or retry to complete all "+goal69()+".":"All "+goal69()+" questions are ready."}
+        ${n>0&&n<goal69()?"Retry keeps your ready questions.":""}
       </p>
 
       <button
@@ -1040,7 +1100,7 @@ async function requestBatch(type, count, signal, extra=0, sequence=0, budget=260
           chapter: preparation.chapter,
           level: preparation.level,
           type, sequence, ticket, profile:profile61(),
-          remaining:type==="set"?Object.fromEntries(kinds.map(t=>[t,targets[t]-countType(t)])):undefined,
+          remaining:type==="set"?remaining69():undefined,
           wantVisual: preparation.subject!=="Physics"&&!preparation.questions.some(q=>q.visual||q.graph),
           count
         }),
@@ -1186,8 +1246,8 @@ function choose67(){
  <h2>Keep this question mix?</h2>
  <p>${esc(subject)} · ${esc(chapter)} · ${esc(level)}</p>
  <p>Fewer unseen questions are available for this selection. You can keep the same mix and difficulty using extra generation requests.</p>
- ${n?'<p>'+n+' of 20 ready. Your progress will be kept.</p>':''}
- <button class="primary wide" onclick="continue67()">Complete all 20</button>
+ ${n?'<p>'+n+' of '+goal69()+' ready. Your progress will be kept.</p>':''}
+ <button class="primary wide" onclick="continue67()">Complete all ${goal69()}</button>
  ${readyButton()}
  <button class="wide" style="margin-top:12px" onclick="home()">Change selection</button>
  </div>`;
@@ -1210,6 +1270,7 @@ async function resumePreparation() {
 
   subject = preparation.subject;
   chapter = preparation.chapter;
+  if(!validMix(draft)){draft={...standard69()};mixMode="Default"}
   level = preparation.level;
 
   try {
@@ -1218,24 +1279,26 @@ async function resumePreparation() {
 
     const started=Date.now(),stopAt=started+60000;
     let base=preparation.baseCount||0;
-    if(base<10 && !preparation.selected67){
+    while(base<bank69() && !preparation.selected67){
+      const before=base,need=Math.min(10,bank69()-base);
+      if(Date.now()>stopAt-3500)throw Error("Preparation paused. Retry to continue.");
       try{
-        const items=await requestBatch("set",10-base,signal,0,0,stopAt-Date.now());
+        const items=await requestBatch("set",need,signal,0,0,stopAt-Date.now());
         if(signal.aborted)return;
         for(const q of items){
-          if(base>=10||countType(q.type)>=targets[q.type])continue;
+          if(base>=bank69()||countType(q.type)>=targets[q.type])continue;
           if(preparation.questions.some(old=>questionKey(old)===questionKey(q)))continue;
           preparation.questions.push(q);base++;
         }
-        preparation.baseCount=base;preparation.selected67=true;
+        preparation.baseCount=base;preparation.selected67=base>=bank69()||base===before||items.length<need;
         savePreparation();progress(preparation.questions.length+' questions ready');
       }catch(e){if(e.status!==422)throw e;preparation.selected67=true;savePreparation()}
     }
-    if(base<10&&!preparation.flex67){
+    if(base<bank69()&&!preparation.flex67){
       choose67();
       return;
     }
-    const totalOpen=()=>20-preparation.questions.length-kinds.reduce((n,t)=>n+reserved[t],0);
+    const totalOpen=()=>goal69()-preparation.questions.length-kinds.reduce((n,t)=>n+reserved[t],0);
     const reserved={Theory:0,Numerical:0,Mixed:0};
     const errors={Theory:0,Numerical:0,Mixed:0};
     const until={Theory:0,Numerical:0,Mixed:0};
@@ -1292,13 +1355,13 @@ async function resumePreparation() {
       }
     }
     const results=await Promise.allSettled([worker(),worker(),worker()]);
-    if(signal.aborted && preparation.questions.length<20)throw Error('Preparation paused.');
+    if(signal.aborted && preparation.questions.length<goal69())throw Error('Preparation paused.');
     const missing=kinds.filter(t=>countType(t)<targets[t]);
     if(missing.length){
       const msg=fatal||results.find(r=>r.status==="rejected")?.reason?.message||reasons[missing[0]]||"Generation is taking longer than usual.";
       throw Error(missing.map(t=>(targets[t]-countType(t))+' '+t.toLowerCase()).join(', ')+' remaining. '+msg);
     }
-    if (preparation.questions.length !== 20 || (base!==10&&!preparation.flex67)) {
+    if (preparation.questions.length !== goal69() || (base!==bank69()&&!preparation.flex67)) {
       throw Error("Incomplete test.");
     }
 
@@ -1538,6 +1601,31 @@ function notation(value){
  .replace(/(\d)\s*ohms?\b/gi,"$1 Ω");
 }
 function mathText(s){return esc(notation(s)).replace(/\r?\n/g,"<br>")}
+function setup68(stem){
+ const s=String(stem).toLowerCase().replace(/\s+/g,' ');
+ const items=[];
+ const line=(a,b,kind='line')=>items.push({kind,a,b,color:'blue'});
+ const text=(x,y,text)=>items.push({kind:'text',at:[x,y],text,color:'black'});
+ if(/\bsheets?\b/.test(s)&&/\bparallel\b/.test(s)&&/\b(two|second)\b/.test(s)&&/\b(identical|same (?:surface )?(?:charge )?density)\b/.test(s)&&/σ|\bsigma\b/.test(s)&&!/opposite|third|negative|positive|ground|dielectric|\d|−|\+|\bpoint charge\b/.test(s)){
+  for(const x of [83,277]){line([x,42],[x,200]);text(x,26,'σ')}
+  text(180,120,'Between sheets');
+  return {kind:'diagram',title:'Parallel sheets · edge view',items};
+ }
+ if(/\btwo (?:identical )?(?:resistors|capacitors)\b/.test(s)&&/\bin (series|parallel)\b/.test(s)&&!(/battery|cell|supply|source|ammeter|voltmeter|third|another|switch|across|inductor|diode|added|replaced|reconnected|shunt|network|bridge|internal|wire|voltage|charged|circuit contains|\bleft\b|\bright\b/.test(s))&&!(s.includes('series')&&s.includes('parallel'))&&!(s.includes('capacitor')&&s.includes('resistor'))){
+  const cap=s.includes('capacitor'),kind=cap?'capacitor':'resistor';
+  const labels=cap?['C₁','C₂']:['R₁','R₂'];
+  if(s.includes('series')){
+   line([20,120],[60,120]);line([60,120],[140,120],kind);line([140,120],[220,120]);line([220,120],[300,120],kind);line([300,120],[340,120]);text(100,91,labels[0]);text(260,91,labels[1]);
+  }else{
+   for(const x of [78,282])line([x,70],[x,170]);
+   line([20,120],[78,120]);line([282,120],[340,120]);
+   for(const [i,y] of [70,170].entries()){line([78,y],[126,y]);line([126,y],[234,y],kind);line([234,y],[282,y]);text(180,y-25,labels[i])}
+  }
+  return {kind:'diagram',title:'Connection between the two terminals',items};
+ }
+ return null;
+}
+
 function helpfulSketch(stem){
  const s=String(stem).toLowerCase().replace(/\s+/g," ");
  const has=re=>re.test(s);
@@ -1554,8 +1642,8 @@ function helpfulSketch(stem){
 }
 const drawingRequests=new WeakMap();
 // Radial field comparison. Use only distances stated in the question.
-function radialCase(q){
- if(subject!=="Physics"||q.graph)return null;
+function radialCase(q,sub=subject){
+ if(sub!=="Physics"||q.graph)return null;
  const s=String(q.q).replace(/[\u2010-\u2015]/g,"-").replace(/\s+/g," ").replace(/\\(?:left|right)|[$\\{}]/g,"");
  if(!/\bsphere\b/i.test(s)||!/\b(?:inside|interior|within)\b/i.test(s)||!/\bfield\b/i.test(s)||
  !/\bradius\s+(?:of\s+)?R\b/.test(s)||!/\br\b/.test(s)||
@@ -1572,7 +1660,7 @@ function radialCase(q){
  return {n,equal};
 }
 function radialFigure({n,equal},review){
- const O=112,R=98,A=O+R,Q=308,P=O+(review&&equal?R/4:43);
+ const O=112,R=98,A=O+R,Q=308,P=O+(review&&equal?R/(n*n):43);
  const ink="#182644",blue="#4338ca",green="#047857",orange="#ae440c";
  const line=(x,y,a,b,c,d="")=>'<line x1="'+x+'" y1="'+y+'" x2="'+a+'" y2="'+b+'" stroke="'+c+'" stroke-width="1.5" stroke-dasharray="'+(d||"none")+'"/>';
  const text=(x,y,t,c=ink,size=16)=>'<text x="'+x+'" y="'+y+'" text-anchor="middle" font-size="'+size+'" font-weight="600" fill="'+c+'">'+t+'</text>';
@@ -1606,27 +1694,33 @@ function diagram(q,reviewing=false){
    return tag+'<figure class="question-visual"><img style="display:block;max-width:100%;height:auto;margin:auto" alt="Chemistry figure" src="data:image/png;base64,'+q.png61+'"></figure>';
  if(subject!=="Physics")return tag+inlineDiagram(q);
  const legacy=/test dipole/i.test(q.q)&&/equatorial/i.test(q.q)&&/parallel to the dipole axis/i.test(q.q);
- if(!radialCase(q)&&!q.visual&&!q.graph&&!legacy&&(!q.diagramId||(!q.optionalDiagram&&!helpfulSketch(q.q))))return tag;
- const i=qs.indexOf(q);
+ if(!q.fig68&&!setup68(q.q)&&!radialCase(q)&&!q.visual&&!q.graph&&!legacy&&(!q.diagramId||(!q.optionalDiagram&&!helpfulSketch(q.q))))return tag;
+ const i=revision68?-1:qs.indexOf(q);
  return tag+`<div style="margin:12px 0"><button class="wide" type="button" aria-expanded="false" onclick="toggleDiagram(this,${i},${!!reviewing})">See diagram</button><div aria-live="polite" hidden></div></div>`;
 }
 async function toggleDiagram(btn,i,reviewing=false){
- const q=qs[i],box=btn.nextElementSibling;
+ const q=i===-1?selection68[cursor68]?.q:qs[i],box=btn.nextElementSibling;
  if(!q||btn.disabled)return;
  if(!box.hidden&&btn.getAttribute("aria-expanded")==="true"){box.hidden=true;btn.textContent="See diagram";btn.setAttribute("aria-expanded","false");return}
  box.textContent="";box.hidden=false;btn.setAttribute("aria-expanded","true");btn.disabled=true;btn.textContent="Drawing…";
  try{
-  const radial=radialCase(q);
+  if(typeof q.fig68==="string"&&/^[a-zA-Z0-9+/=]+$/.test(q.fig68)){
+   box.innerHTML='<figure class="question-visual"><img class="art68" alt="Question diagram" src="data:image/svg+xml;base64,'+q.fig68+'"><figcaption>Setup · schematic</figcaption></figure>';
+   const link=document.createElement?.("a");
+   if(link){link.href="data:image/svg+xml;base64,"+q.fig68;link.download="cuet-diagram.svg";link.textContent="Save diagram";box.appendChild(link)}
+   btn.textContent="Hide diagram";return;
+  }
+  const radial=radialCase(q,i===-1?selection68[cursor68].subject:subject);
   if(!radial&&!q.visual&&!q.graph){
     let task=drawingRequests.get(q);
     if(!task){
       task=(async()=>{
-        const local=dipoleSketch(q.q);
+        const local=dipoleSketch(q.q)||setup68(q.q);
         if(local)return local;
         if(!q.diagramId)throw Error();
         const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),26000);
         try{
-          const response=await fetch("/.netlify/functions/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"diagram",id:q.diagramId,profile:profile61()}),signal:ctrl.signal});
+          const response=await fetch("/.netlify/functions/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"diagram",id:q.diagramId,profile:profile61(),vault:i===-1&&selection68[cursor68]?.key?vault68:undefined}),signal:ctrl.signal});
           const data=await response.json();
           if(!response.ok)throw Object.assign(Error(),{friendly:String(data.error||"Diagram unavailable.").slice(0,160)});
           return validateVisual(data.visual);
@@ -1636,6 +1730,7 @@ async function toggleDiagram(btn,i,reviewing=false){
     }
     try{q.visual=await task}finally{drawingRequests.delete(q)}
     if(activeTest&&qs.includes(q))saveTest();
+    if(i===-1)cache68(vault68,rows=>rows.map(x=>item68(x.q)===item68(q)?{...x,q}:x)).catch(()=>{});
   }
   box.innerHTML=radial?radialFigure(radial,reviewing):inlineDiagram(q);btn.textContent="Hide diagram";
   const drawing=box.querySelector?.("svg");
@@ -1798,7 +1893,7 @@ function render() {
     <div class="panel">
       <span class="tag">Question ${idx+1}/${qs.length} · ${esc(q.type)}</span>
       <small style="display:block">${esc(q.c)}</small>
-      <h2>${mathText(q.q)}</h2>${diagram(q)}
+      ${saveControl68(q,idx)}<h2>${mathText(q.q)}</h2>${diagram(q)}
       ${q.opts.map((o,i)=>`<button class="option ${answers[idx]===i?'active':''}" onclick="answers[idx]=${i};render()"><span class="letter">${String.fromCharCode(65+i)}</span>${mathText(o)}</button>`).join('')}
       <div class="row"><button onclick="delete answers[idx];render()">Clear</button><button onclick="marked.has(idx)?marked.delete(idx):marked.add(idx);render()">${marked.has(idx)?'Unmark':'☆ Review later'}</button></div>
     </div>
@@ -1827,9 +1922,188 @@ function review(){
   app.innerHTML=`<span class="tag">Performance report</span><h1>Test complete.</h1><p>${esc(subject)} · ${esc(chapter)} · ${esc(level)}</p>
     <div class="panel grid"><div><small>Score</small><span class="metric">${5*c-w}/${qs.length*5}</span></div><div><small>Accuracy</small><span class="metric">${c+w?Math.round(100*c/(c+w)):0}%</span></div><div><small>Attempted</small><span class="metric">${c+w}/${qs.length}</span></div></div>
     <div class="panel"><h2>Review by result</h2><div class="grid">${[['Correct',c],['Wrong',w],['Skipped',s]].map(([f,n])=>`<button class="${f==='Correct'?'correct':f==='Wrong'?'wrong':'skip'}" onclick="setFilter('${f}')"><b>${n}</b><br>${f}</button>`).join('')}</div><p><button onclick="setFilter('All')">All questions</button></p><div class="palette">${qs.map((_,i)=>filter==='All'||status(i)===filter?`<button class="${status(i)==='Correct'?'correct':status(i)==='Wrong'?'wrong':'skip'}" style="${i===reviewIndex?'outline:2px solid #4338ca':''}" onclick="reviewIndex=${i};review()">${i+1}</button>`:'').join('')}</div></div>
-    ${q?`<div class="panel"><span class="tag">Question ${reviewIndex+1} · ${status(reviewIndex)}</span><h2>${mathText(q.q)}</h2>${diagram(q,true)}${q.opts.map((o,i)=>`<div class="option ${o===q.correct?'correct':answers[reviewIndex]===i?'wrong':''}" style="padding:10px;border-radius:10px"><span class="letter">${String.fromCharCode(65+i)}</span>${mathText(o)} ${o===q.correct?'✓':answers[reviewIndex]===i?'(Your answer)':''}</div>`).join('')}<p>Your answer: ${mathText(q.opts[answers[reviewIndex]]??'Skipped')}</p>${solutionCard(q)}</div>`:'<div class="panel">No questions in this category.</div>'}
+    ${q?`<div class="panel"><span class="tag">Question ${reviewIndex+1} · ${status(reviewIndex)}</span>${saveControl68(q,reviewIndex)}<h2>${mathText(q.q)}</h2>${diagram(q,true)}${q.opts.map((o,i)=>`<div class="option ${o===q.correct?'correct':answers[reviewIndex]===i?'wrong':''}" style="padding:10px;border-radius:10px"><span class="letter">${String.fromCharCode(65+i)}</span>${mathText(o)} ${o===q.correct?'✓':answers[reviewIndex]===i?'(Your answer)':''}</div>`).join('')}<p>Your answer: ${mathText(q.opts[answers[reviewIndex]]??'Skipped')}</p>${solutionCard(q)}</div>`:'<div class="panel">No questions in this category.</div>'}
     <button class="primary wide" onclick="home()">Start another test</button>`;
 }
+const storage68='forge.saved.id.68';
+let vault68='',book68=[],seen68=new Set(),folders68=[],selection68=[],cursor68=0,chosen68=null,reveal68=false,epoch68=0,revision68=false;
+const busy68=new Map();
+const token68=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+const label68=id=>'CF-'+id.toUpperCase().match(/.{4}/g).join('-');
+const clean68=x=>String(x||'').trim().toLowerCase().replace(/^cf-/,'').replace(/[\s-]/g,'');
+const item68=q=>q.c+'\n'+q.q;
+try{vault68=localStorage.getItem(storage68)||'';if(!/^[0-9a-f]{32}$/.test(vault68))vault68='';if(vault68)seen68=new Set(JSON.parse(localStorage.getItem('index68.'+vault68)||'[]'))}catch{}
+function db68(id,rows){
+ return new Promise((resolve,reject)=>{
+   const req=indexedDB.open('forge.shelf.68',1);
+   req.onupgradeneeded=()=>req.result.createObjectStore('shelves');
+   req.onerror=()=>reject(req.error);
+   req.onsuccess=()=>{
+     const db=req.result,tx=db.transaction('shelves',rows?'readwrite':'readonly'),os=tx.objectStore('shelves');
+     const op=rows?os.put(rows,id):os.get(id);
+     tx.oncomplete=()=>{db.close();resolve(rows||op.result||[])};
+     tx.onabort=()=>{db.close();reject(tx.error)};
+   };
+ });
+}
+let io68=Promise.resolve();
+function cache68(id,mutate){
+ const task=io68.then(async()=>{
+   let rows;
+   let backup;
+   try{backup=localStorage.getItem('local68.'+id)}catch{}
+   if(backup)rows=JSON.parse(backup);
+   else try{rows=await db68(id)}catch{rows=[]}
+   if(mutate){
+     rows=mutate(rows);
+     try{await db68(id,rows);if(backup)localStorage.removeItem('local68.'+id)}catch{localStorage.setItem('local68.'+id,JSON.stringify(rows))}
+   }
+   if(id===vault68){
+     book68=rows.sort((a,b)=>b.when-a.when);
+     seen68=new Set(rows.map(x=>item68(x.q)));
+     try{localStorage.setItem('index68.'+id,JSON.stringify([...seen68]))}catch{}
+   }
+   return rows;
+ });
+ io68=task.catch(()=>{});
+ return task;
+}
+async function api68(action,args={},vault=vault68){
+ const ctl=new AbortController(),timeout=setTimeout(()=>ctl.abort(),19000);
+ try{
+  const res=await fetch('/.netlify/functions/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,vault,profile:profile61(),...args}),signal:ctl.signal,cache:'no-store'});
+  const data=await res.json();
+  if(!res.ok)throw Error(data.error||"Sync failed.");
+  return data;
+ }finally{clearTimeout(timeout)}
+}
+function private68(id){
+ return '<div class="id68"><b>Keep this private recovery ID</b><p>Anyone with this ID can view or remove your saved questions. Save it outside this browser.</p><input aria-label="Private recovery ID" readonly onclick="this.select()" value="'+label68(id)+'"><button type="button" onclick="copy68(this)">Copy ID</button></div>';
+}
+async function copy68(btn){
+ const input=btn.previousElementSibling;input.select();
+ try{await navigator.clipboard.writeText(input.value);btn.textContent='Copied ✓'}catch{btn.textContent='Long press to copy'}
+}
+function saveControl68(q,i){
+ const yes=seen68.has(item68(q)),busy=busy68.has(item68(q));
+ return '<div class="save68"><button type="button" class="pin68" data-saved="'+yes+'" onclick="pin68('+i+',this)" '+(busy?'disabled':'')+'>'+(busy?'Saving…':yes?'✓ Saved':'♡ Save question')+'</button><div aria-live="polite"></div></div>';
+}
+async function push68(entry,id){
+ const result=await api68('savedAdd',{stem:entry.q.q},id);
+ entry.key=result.key;entry.pending=false;
+ await cache68(id,a=>[entry,...a.filter(x=>item68(x.q)!==item68(entry.q))]).catch(()=>{});
+}
+async function pin68(i,btn){
+ const q=qs[i];if(!q||busy68.has(item68(q)))return;
+ const key=item68(q),panel=btn.nextElementSibling;
+ if(seen68.has(key)){panel.textContent='Find this in Saved questions → '+q.c;return}
+ const first=!vault68;
+ if(first){
+  try{vault68=token68();localStorage.setItem(storage68,vault68)}catch{vault68='';panel.textContent='Enable browser storage to save questions.';return}
+ }
+ const id=vault68,entry={q,subject,level,when:Date.now(),pending:true};
+ btn.disabled=true;btn.textContent='Saving…';busy68.set(key,true);
+ if(first)panel.innerHTML=private68(id);
+ let local=false,online=false;
+ try{await cache68(id,a=>[entry,...a.filter(x=>item68(x.q)!==key)]);local=true}catch{}
+ try{await push68(entry,id);online=true;seen68.add(key)}catch{}
+ busy68.delete(key);
+ const current=qs.indexOf(q),live=current>=0?document.querySelector('.pin68[onclick="pin68('+current+',this)"]'):null;
+ const button=live?.nextElementSibling?live:btn;
+ button.disabled=false;button.textContent=online?'✓ Saved':local?'Saved on phone':'Retry save';
+ button.dataset.saved=String(online||local);
+ button.nextElementSibling.innerHTML='<small>'+esc(online?'Saved in '+entry.q.c:local?'Only on this phone. Open Saved questions when online to sync.':'Save failed. Please retry.')+'</small>'+(first?private68(id):'');
+}
+function shelfForm68(message=''){
+ app.innerHTML='<button onclick="home()">← Home</button><section class="panel"><h2>Saved questions</h2><p>Tap ♡ Save question during a test to create your first folder.</p><p>Already saved on another phone? Enter your private ID.</p><form onsubmit="event.preventDefault();restore68()"><input class="field68" aria-label="Recovery ID" id="recover68" type="password" placeholder="CF-…" required maxlength="65" autocomplete="off"><button class="primary wide">Restore questions</button></form><p role="status" id="hint68">'+esc(message)+'</p>'+(vault68?'<button onclick="library68()">Back to my folders</button>':'')+'</section>';
+}
+async function readAll68(id){
+ let cursor='',rows=[];
+ do{
+  const data=await api68('savedList',{cursor},id);
+  if(!Array.isArray(data.list))throw Error('Invalid list');
+  rows.push(...data.list);cursor=data.next;
+ }while(cursor);
+ return rows;
+}
+async function restore68(){
+ const id=clean68(document.getElementById('recover68').value),hint=document.getElementById('hint68');
+ if(!/^[a-f0-9]{32}$/.test(id)){hint.textContent='Check the complete recovery ID.';return}
+ const epoch=++epoch68;
+ hint.textContent='Restoring your folders…';
+ try{
+  const rows=await readAll68(id);if(epoch!==epoch68)return;
+  if(!rows.length){hint.textContent='No saved questions found for this ID.';return}
+  if(vault68&&vault68!==id&&!confirm('Switch folders on this device? Keep your current private ID first.'))return;
+  localStorage.setItem(storage68,id);vault68=id;
+  await cache68(id,local=>[...rows,...local.filter(x=>x.pending&&!rows.some(y=>item68(y.q)===item68(x.q)))]).catch(()=>{book68=rows;seen68=new Set(rows.map(x=>item68(x.q)))});
+  if(epoch===epoch68)foldersView68('Restored');
+ }catch{hint.textContent='Could not restore. Check your connection and try again.'}
+}
+async function library68(){
+ if(activeTest||generating)return;
+ const epoch=++epoch68,id=vault68;revision68=false;
+ if(!id)return shelfForm68();
+ app.innerHTML='<div class="panel">Opening your folders…</div>';
+ const local=await cache68(id).catch(()=>book68);
+ if(epoch!==epoch68)return;
+ foldersView68('Syncing…');
+ try{
+  for(const x of local.filter(x=>x.pending))await push68(x,id).catch(()=>{});
+  const remote=await readAll68(id);
+  if(epoch!==epoch68)return;
+  const keep=local.filter(x=>x.pending&&!remote.some(y=>item68(y.q)===item68(x.q)));
+  const merged=[...keep,...remote];
+  await cache68(id,()=>merged).catch(()=>{book68=merged});
+  if(epoch===epoch68)foldersView68(keep.length?keep.length+' saved only on this phone':'Synced');
+ }catch{if(epoch===epoch68)foldersView68('Showing local copies · Tap refresh to sync')}
+}
+function foldersView68(note=''){
+ revision68=false;
+ folders68=[];
+ for(const entry of book68){
+  let f=folders68.find(x=>x.subject===entry.subject&&x.c===entry.q.c);
+  if(!f){f={subject:entry.subject,c:entry.q.c,items:[]};folders68.push(f)}
+  f.items.push(entry);
+ }
+ app.innerHTML=`<div class="row"><button onclick="home()">← Home</button><button onclick="library68()">Refresh</button></div>
+ <h1>Saved questions</h1><small>${book68.length} questions · ${folders68.length} folders · ${esc(note)}</small>
+ ${['Physics','Chemistry','Mathematics'].map(sub=>{
+ const list=folders68.filter(f=>f.subject===sub);
+ return list.length?'<h2>'+sub+'</h2>'+list.map(f=>'<button class="folder68" onclick="open68('+folders68.indexOf(f)+')"><span>▱ &nbsp;'+esc(f.c)+'</span><b>'+f.items.length+' ›</b></button>').join(''):''
+ }).join('')}
+ ${book68.length?'':'<p>No saved questions here yet.</p>'}
+ <details class="panel"><summary>My private recovery ID</summary>${private68(vault68)}</details>
+ <button class="wide" onclick="epoch68++;shelfForm68()">Restore with another ID</button>`;
+}
+function open68(i){
+ epoch68++;selection68=folders68[i].items.slice();revision68=true;next68(0);
+}
+function next68(i){
+ cursor68=i;chosen68=null;reveal68=false;practice68();
+}
+function practice68(){
+ const entry=selection68[cursor68],q=entry.q;
+ const before=subject;subject=entry.subject;
+ const picture=diagram(q,reveal68);subject=before;
+ app.innerHTML=`<div class="row"><button onclick="foldersView68()">← Folders</button><button onclick="remove68()">Remove</button></div>
+ <h2>${esc(q.c)}</h2><small>${esc(entry.subject)} · ${esc(entry.level)} · ${esc(q.type)}</small>
+ <div class="palette">${selection68.map((x,i)=>'<button class="'+(i===cursor68?'primary':'')+'" onclick="next68('+i+')">'+(i+1)+'</button>').join('')}</div>
+ <section class="panel"><span class="tag">Practice ${cursor68+1} / ${selection68.length}</span><h2>${mathText(q.q)}</h2>${picture}
+ ${q.opts.map((o,i)=>'<button class="option '+(reveal68&&q.correct===o?'correct':chosen68===i?(reveal68?'wrong':'active'):'')+'" '+(reveal68?'disabled':'')+' onclick="chosen68='+i+';practice68()"><span class="letter">'+String.fromCharCode(65+i)+'</span>'+mathText(o)+'</button>').join('')}
+ ${reveal68?'<p><b>'+(chosen68===null?'Solution':q.opts[chosen68]===q.correct?'Correct':'Incorrect')+'</b></p>'+solutionCard(q)+'<button class="wide" onclick="next68(cursor68)">Try again</button>':'<button class="primary wide" onclick="reveal68=true;practice68()">'+(chosen68===null?'Show solution':'Check answer')+'</button>'}</section>
+ <div class="row"><button onclick="next68(cursor68-1)" ${cursor68===0?'disabled':''}>← Previous</button><button onclick="next68(cursor68+1)" ${cursor68===selection68.length-1?'disabled':''}>Next →</button></div>`;
+}
+async function remove68(){
+ const x=selection68[cursor68],epoch=++epoch68,id=vault68;
+ if(!confirm('Remove this question from your saved folder on all devices?'))return;
+ try{
+  if(x.key)await api68('savedRemove',{key:x.key});
+  await cache68(id,a=>a.filter(y=>item68(y.q)!==item68(x.q)));
+  if(epoch===epoch68)foldersView68('Removed');
+ }catch{alert('Could not remove this question. Please retry online.')}
+}
+
 restorePending63();restoreTest();if(activeTest)showPaused();else home();
 </script>
 </body>

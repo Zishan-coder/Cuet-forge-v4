@@ -378,7 +378,7 @@ svg {
 .testNav .palette button{position:relative;font-weight:650}
 .testNav .done{background:#1d4ed8;color:white;border-color:#1d4ed8}
 .testNav [aria-current],.navKey .here{outline:2px solid #6d28d9;outline-offset:2px}
-.testNav .flag::after{content:"★";position:absolute;right:-4px;top:-6px;font-size:13px;line-height:17px;width:17px;border-radius:50%;background:#fcd34d;color:#713f12}
+.testNav .flag::after{content:"⚑";position:absolute;right:-4px;top:-6px;font-size:13px;line-height:17px;width:17px;border-radius:50%;background:#fcd34d;color:#713f12}
 .navKey,.navKey span{display:flex;align-items:center;gap:8px}
 .navKey{font-size:13px;color:#334155;flex-wrap:wrap;gap:10px 16px;margin:14px 0}
 .navKey i{width:13px;height:13px;background:white;border:1px solid #94a3b8;border-radius:4px}
@@ -413,15 +413,36 @@ html.night{color-scheme:dark;background:#0c1220}
 .night button[onclick*="launchReady"]{color:#d2d7ff!important}
 .night .question-visual{background:white;color:#17233b}
 .night .question-visual figcaption{color:#475569}
+header{padding-block:8px;gap:8px}
+header .brand,.night header .brand{padding:0;border:0;background:transparent;color:#4338ca;font-weight:850;white-space:nowrap}
+.night header .brand{color:#b6baff}
+.right70{display:flex;align-items:center;gap:12px}
+#clock:not([hidden]){display:grid;place-items:center;flex:none;width:58px;height:58px;border-radius:50%;background:radial-gradient(closest-side,var(--face70,#fff) 85%,transparent 89%),conic-gradient(var(--ring70,#5548dc) var(--left70,100%),var(--track70,#e2e8f0) 0);font:700 13px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.25px;color:#302b78}
+.night #clock:not([hidden]){--face70:#151f32;--track70:#39455b;--ring70:#a8a3ff;color:#eef2ff}
+#clock.urgent70:not([hidden]){--ring70:#ed5368;color:#be123c}
+.night #clock.urgent70:not([hidden]){color:#fda4af}
+.tools70{gap:8px;justify-content:flex-start;margin-top:14px}
+.tools70>button{font-size:14px;padding:9px 10px}
+.tools70 .save68{display:contents}
+.tools70 .pin68{margin-left:auto}
+.tools70 .save68>div{order:5;flex-basis:100%;min-width:0}
+.tools70 .save68>div:empty{display:none}
+.save68 .pin68,.night .save68 .pin68{font:26px/1 system-ui,sans-serif;padding:0;display:inline-grid;place-items:center;width:44px;height:46px;flex:none;color:#5652b9;background:transparent;border-color:#c7cce6}
+.night .save68 .pin68{color:#cecaff;border-color:#465579}
+.save68 .pin68[data-saved=true],.night .save68 .pin68[data-saved=true]{color:#a65a00!important;background:#fff6db!important;border-color:#f6cc64!important}
+.night .save68 .pin68[data-saved=true]{color:#ffcc57!important;background:#42331d!important;border-color:#977531!important}
+@media(max-width:600px){header small{display:none}}
+@media(max-width:370px){header{padding-inline:9px}.right70{gap:6px}#theme69{padding-inline:8px;font-size:14px}.brand{font-size:15px}.tools70{gap:5px}.tools70>button{padding-inline:6px;font-size:13px}}
 </style>
 </head>
 
 <body>
 
 <header>
-  <span class="brand">◈ CUET Forge</span>
+  <button type="button" class="brand" aria-label="CUET Forge home" onclick="logo70()">◈ CUET Forge</button>
   <small>PCM / Practice Studio</small>
-  <button type="button" id="theme69" aria-label="Dark mode" aria-pressed="false" onclick="theme69(!document.documentElement.classList.contains('night'))">☾ Dark</button>
+  <div class="right70"><span id="clock" role="timer" aria-label="Time remaining" hidden></span>
+  <button type="button" id="theme69" aria-label="Dark mode" aria-pressed="false" onclick="theme69(!document.documentElement.classList.contains('night'))">☾ Dark</button></div>
 </header>
 
 <main>
@@ -543,6 +564,7 @@ function saveTest() {
   lastSaved = Date.now();
 }
 function clearTest() {
+  hideClock70();
   try { localStorage.removeItem(SESSION_KEY); } catch {}
   activeTest = false;
   draft={...standard69()}; mixMode="Default";
@@ -571,6 +593,7 @@ function pauseTest() {
   showPaused();
 }
 function showPaused() {
+  hideClock70();
   const seconds=Math.ceil(remainingMs/1000);
   app.innerHTML=`<div class="panel"><span class="tag">Test paused</span><h1>Continue your test</h1><p>${esc(subject)} · ${esc(chapter)} · ${esc(level)}</p><p>${Object.keys(answers).length}/${qs.length} answered · ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')} remaining</p><button class="primary wide" onclick="resumeTest()">Resume test →</button><p>${storageOK?'Progress saved on this device.':'Storage unavailable — keep this tab open.'}</p><button class="wide" onclick="if(confirm('Discard this test and its answers?')){clearTest();home()}">Discard test</button></div>`;
 }
@@ -658,7 +681,25 @@ function syncMix(){
   document.getElementById("beginTest").disabled=!validMix(draft);
 }
 
+let parked70=null,returnHome70=false;
+function hideClock70(){const el=document.getElementById("clock");if(el)el.hidden=true}
+function logo70(){
+ if(generating){returnHome70=true;cancelPreparation();return}
+ if(activeTest){
+   if(!paused)pauseTest();
+   parked70={subject,chapter,level};
+   activeTest=false;
+   if(!validMix(draft)){draft={...standard69()};mixMode="Default"}
+ }
+ home();window.scrollTo?.(0,0);
+}
+function return70(){
+ if(!parked70||generating)return;
+ ({subject,chapter,level}=parked70);parked70=null;
+ activeTest=true;paused=true;resumeTest();window.scrollTo?.(0,0);
+}
 function home() {
+  hideClock70();
   epoch68++;revision68=false;
   clearInterval(timer);
   if (activeTest) { if (!paused) pauseTest(); else showPaused(); return; }
@@ -675,7 +716,7 @@ function home() {
   }
 
   app.innerHTML = `
-    <button class="shelf68" onclick="library68()"><span>♡ &nbsp; Saved questions</span><b>${seen68.size||''} ›</b></button>
+    ${parked70?`<section class="panel"><b>Paused test</b><p>${esc(parked70.subject)} · ${esc(parked70.chapter)} · ${Object.keys(answers).length}/${qs.length} answered</p><button class="primary wide" onclick="return70()">Resume test →</button></section>`:''}
     <section class="hero">
       <span class="tag">
         PCM Mock Tests
@@ -795,17 +836,7 @@ function home() {
       </div>
     ` : ""}
 
-    <div class="panel">
-
-      <b>Fresh question policy</b>
-
-      <p>
-        Choose a difficulty and question mix. Questions are shuffled before each test.
-        Your saved test and question history are linked to this browser.
-        After 15 questions, you can pause preparation and start a shorter test.
-      </p>
-
-    </div>
+    <button class="shelf68" onclick="library68()"><span>☆ &nbsp; Saved questions</span><b>${seen68.size||''} ›</b></button>
   `;
   syncMix();
 }
@@ -1208,6 +1239,11 @@ function duplicateQuestion(old, q) {
 async function start() {
 
   if (generating || activeTest || !validMix(draft)) return;
+  if(parked70){
+    if(!confirm("Discard the paused test and its answers to start a new test?"))return;
+    parked70=null;paused=false;
+    try{localStorage.removeItem(SESSION_KEY)}catch{}
+  }
 
   if (
     preparation &&
@@ -1383,6 +1419,7 @@ async function resumePreparation() {
     generating = false;
 
     generationController = null;
+    if(returnHome70){returnHome70=false;logo70()}
 
   }
 }
@@ -1843,8 +1880,11 @@ function tick() {
 
   if (el) {
 
+    el.hidden=false;
+    el.style?.setProperty('--left70',Math.min(100,100*t/(qs.length*72))+'%');
+    el.classList?.toggle('urgent70',t<=60);
     el.textContent =
-      Math.floor(t / 60) +
+      String(Math.floor(t / 60)).padStart(2,'0') +
       ":" +
       String(t % 60).padStart(2,"0");
 
@@ -1865,7 +1905,7 @@ function navigatorPanel(){
   const other=left-(answers[idx]===undefined?1:0);
   return `<details class="panel testNav">
     <summary>Question navigator · ${left} unanswered</summary>
-    <div class="navKey"><span><i class="done"></i>Answered</span><span><i></i>Unanswered</span><span><i class="here"></i>Current</span><span>★ Review later</span></div>
+    <div class="navKey"><span><i class="done"></i>Answered</span><span><i></i>Unanswered</span><span><i class="here"></i>Current</span><span>⚑ Review later</span></div>
     <div class="palette">${qs.map((_,i)=>{
       const done=answers[i]!==undefined,flag=marked.has(i);
       return `<button type="button" class="${done?'done':'blank'}${flag?' flag':''}" ${i===idx?'aria-current="step"':''} aria-label="Question ${i+1}, ${done?'answered':'unanswered'}${flag?', marked for review':''}" onclick="idx=${i};render()">${i+1}</button>`;
@@ -1885,7 +1925,7 @@ function render() {
     <div class="row">
 
       <small>${esc(subject)} · ${esc(level)}</small>
-      <span id="clock"></span><button onclick="pauseTest()">Ⅱ Pause</button>
+      <button onclick="pauseTest()">Ⅱ Pause</button>
     </div>
     <p>${Object.keys(answers).length}/${qs.length} answered · ${storageOK?"Auto-save on":"Storage unavailable — keep tab open"}</p>
     <div class="progress"><i style="width:${Object.keys(answers).length*100/qs.length}%"></i></div>
@@ -1893,9 +1933,9 @@ function render() {
     <div class="panel">
       <span class="tag">Question ${idx+1}/${qs.length} · ${esc(q.type)}</span>
       <small style="display:block">${esc(q.c)}</small>
-      ${saveControl68(q,idx)}<h2>${mathText(q.q)}</h2>${diagram(q)}
+      <h2>${mathText(q.q)}</h2>${diagram(q)}
       ${q.opts.map((o,i)=>`<button class="option ${answers[idx]===i?'active':''}" onclick="answers[idx]=${i};render()"><span class="letter">${String.fromCharCode(65+i)}</span>${mathText(o)}</button>`).join('')}
-      <div class="row"><button onclick="delete answers[idx];render()">Clear</button><button onclick="marked.has(idx)?marked.delete(idx):marked.add(idx);render()">${marked.has(idx)?'Unmark':'☆ Review later'}</button></div>
+      <div class="row tools70"><button onclick="delete answers[idx];render()">Clear</button>${saveControl68(q,idx)}<button onclick="marked.has(idx)?marked.delete(idx):marked.add(idx);render()">${marked.has(idx)?'Unmark':'Mark for review'}</button></div>
     </div>
     <div class="actions"><button ${idx===0?'disabled':''} onclick="idx--;render()">← Previous</button><button ${idx===qs.length-1?'disabled':''} onclick="idx++;render()">Next →</button><button class="primary" onclick="if(confirm('Submit your test?'))finish()">Submit</button></div>`;
   tick();
@@ -1986,7 +2026,7 @@ async function copy68(btn){
 }
 function saveControl68(q,i){
  const yes=seen68.has(item68(q)),busy=busy68.has(item68(q));
- return '<div class="save68"><button type="button" class="pin68" data-saved="'+yes+'" onclick="pin68('+i+',this)" '+(busy?'disabled':'')+'>'+(busy?'Saving…':yes?'✓ Saved':'♡ Save question')+'</button><div aria-live="polite"></div></div>';
+ return '<div class="save68"><button type="button" class="pin68" aria-label="'+(yes?'Question saved':'Save question')+'" aria-pressed="'+yes+'" title="Save question" data-saved="'+yes+'" onclick="pin68('+i+',this)" '+(busy?'disabled':'')+'>'+(busy?'…':yes?'★':'☆')+'</button><div aria-live="polite"></div></div>';
 }
 async function push68(entry,id){
  const result=await api68('savedAdd',{stem:entry.q.q},id);
@@ -2002,7 +2042,7 @@ async function pin68(i,btn){
   try{vault68=token68();localStorage.setItem(storage68,vault68)}catch{vault68='';panel.textContent='Enable browser storage to save questions.';return}
  }
  const id=vault68,entry={q,subject,level,when:Date.now(),pending:true};
- btn.disabled=true;btn.textContent='Saving…';busy68.set(key,true);
+ btn.disabled=true;btn.textContent='…';busy68.set(key,true);
  if(first)panel.innerHTML=private68(id);
  let local=false,online=false;
  try{await cache68(id,a=>[entry,...a.filter(x=>item68(x.q)!==key)]);local=true}catch{}
@@ -2010,12 +2050,14 @@ async function pin68(i,btn){
  busy68.delete(key);
  const current=qs.indexOf(q),live=current>=0?document.querySelector('.pin68[onclick="pin68('+current+',this)"]'):null;
  const button=live?.nextElementSibling?live:btn;
- button.disabled=false;button.textContent=online?'✓ Saved':local?'Saved on phone':'Retry save';
+ button.disabled=false;button.textContent=online||local?'★':'☆';
+ button.setAttribute?.('aria-pressed',String(online||local));
+ button.setAttribute?.('aria-label',online?'Question saved':local?'Saved on phone':'Retry save');
  button.dataset.saved=String(online||local);
  button.nextElementSibling.innerHTML='<small>'+esc(online?'Saved in '+entry.q.c:local?'Only on this phone. Open Saved questions when online to sync.':'Save failed. Please retry.')+'</small>'+(first?private68(id):'');
 }
 function shelfForm68(message=''){
- app.innerHTML='<button onclick="home()">← Home</button><section class="panel"><h2>Saved questions</h2><p>Tap ♡ Save question during a test to create your first folder.</p><p>Already saved on another phone? Enter your private ID.</p><form onsubmit="event.preventDefault();restore68()"><input class="field68" aria-label="Recovery ID" id="recover68" type="password" placeholder="CF-…" required maxlength="65" autocomplete="off"><button class="primary wide">Restore questions</button></form><p role="status" id="hint68">'+esc(message)+'</p>'+(vault68?'<button onclick="library68()">Back to my folders</button>':'')+'</section>';
+ app.innerHTML='<button onclick="home()">← Home</button><section class="panel"><h2>Saved questions</h2><p>Tap the ☆ star during a test to create your first folder.</p><p>Already saved on another phone? Enter your private ID.</p><form onsubmit="event.preventDefault();restore68()"><input class="field68" aria-label="Recovery ID" id="recover68" type="password" placeholder="CF-…" required maxlength="65" autocomplete="off"><button class="primary wide">Restore questions</button></form><p role="status" id="hint68">'+esc(message)+'</p>'+(vault68?'<button onclick="library68()">Back to my folders</button>':'')+'</section>';
 }
 async function readAll68(id){
  let cursor='',rows=[];

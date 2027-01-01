@@ -761,7 +761,7 @@ function savePreparation() {
       pending63,
       JSON.stringify(preparation)
     );
-  } catch {}
+  } catch {storageOK=false}
 }
 
 function clearPreparation() {
@@ -874,8 +874,7 @@ function progress(message) {
       <p>${esc(message)}</p>
 
       <small>
-        Your completed questions are saved
-        on this device during preparation.
+        ${storageOK?"Your completed questions are saved on this device during preparation.":"Storage full. Keep this tab open."}
       </small>
 
     </div>
@@ -934,7 +933,7 @@ function readyButton(){
 }
 function launchReady(){
     const n=preparation?.questions?.length||0;
-    if(activeTest||n<MIN_READY||n>20||(n===20&&preparation.baseCount!==10)||(generating&&n<20)||!validSavedPreparation(preparation))return;
+    if(activeTest||n<MIN_READY||n>20||(n===20&&preparation.baseCount!==10&&!preparation.flex67)||(generating&&n<20)||!validSavedPreparation(preparation))return;
     targets={...savedMix(preparation)};
     ({subject,chapter,level}=preparation);
     qs = shuffle(
@@ -1005,6 +1004,7 @@ function showFailure(message) {
   `;
 }
 
+const sending66=new Set();
 async function requestBatch(type, count, signal, extra=0, sequence=0, budget=26000) {
 
   const controller = new AbortController();
@@ -1020,9 +1020,15 @@ async function requestBatch(type, count, signal, extra=0, sequence=0, budget=260
     Math.min(26000,budget)
   );
 
+  let retryKey;
   try {
-
-    const response = await fetch(
+    const tickets=preparation.tickets66??={};
+    const prefix=type+"_"+count+"_";
+    retryKey=Object.keys(tickets).find(k=>k.startsWith(prefix)&&!sending66.has(k))||prefix+sequence;
+    sending66.add(retryKey);
+    const ticket=tickets[retryKey]??=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");
+    savePreparation();
+    const send=()=>fetch(
       "/.netlify/functions/generate",
       {
         method: "POST",
@@ -1033,7 +1039,7 @@ async function requestBatch(type, count, signal, extra=0, sequence=0, budget=260
           subject: preparation.subject,
           chapter: preparation.chapter,
           level: preparation.level,
-          type, sequence, profile:profile61(),
+          type, sequence, ticket, profile:profile61(),
           remaining:type==="set"?Object.fromEntries(kinds.map(t=>[t,targets[t]-countType(t)])):undefined,
           wantVisual: preparation.subject!=="Physics"&&!preparation.questions.some(q=>q.visual||q.graph),
           count
@@ -1043,7 +1049,18 @@ async function requestBatch(type, count, signal, extra=0, sequence=0, budget=260
       }
     );
 
-    const raw = await response.text();
+    let response,raw;
+    for(let pass=0;pass<2;pass++){
+      try{
+        response=await send();
+        raw=await response.text();
+        if(!pass&&[502,504].includes(response.status)){await delay(450);continue}
+        break;
+      }catch(e){
+        if(pass||controller.signal.aborted)throw e;
+        await delay(450);
+      }
+    }
 
     let data;
 
@@ -1064,7 +1081,7 @@ async function requestBatch(type, count, signal, extra=0, sequence=0, budget=260
 
     if (
       !Array.isArray(data.questions) ||
-      !data.questions.length ||
+      (!data.questions.length && !(type==="set"&&data.selectionComplete===true)) ||
       data.questions.length > count+extra
     ) {
       throw Error("Invalid question batch received.");
@@ -1078,10 +1095,12 @@ async function requestBatch(type, count, signal, extra=0, sequence=0, budget=260
       );
     }
 
+    delete tickets[retryKey];
     return data.questions;
 
   } finally {
 
+    sending66.delete(retryKey);
     clearTimeout(timeout);
 
     signal.removeEventListener("abort", cancel);
@@ -1160,6 +1179,24 @@ async function start() {
   return resumePreparation();
 }
 
+function choose67(){
+ const n=preparation.questions.length;
+ app.innerHTML=`<div class="panel">
+ <span class="tag">Practice options</span>
+ <h2>Keep this question mix?</h2>
+ <p>${esc(subject)} · ${esc(chapter)} · ${esc(level)}</p>
+ <p>Fewer unseen questions are available for this selection. You can keep the same mix and difficulty using extra generation requests.</p>
+ ${n?'<p>'+n+' of 20 ready. Your progress will be kept.</p>':''}
+ <button class="primary wide" onclick="continue67()">Complete all 20</button>
+ ${readyButton()}
+ <button class="wide" style="margin-top:12px" onclick="home()">Change selection</button>
+ </div>`;
+}
+function continue67(){
+ if(!preparation||generating||activeTest)return;
+ preparation.flex67=true;savePreparation();
+ return resumePreparation();
+}
 async function resumePreparation() {
 
   if (generating || activeTest || !preparation) return;
@@ -1181,7 +1218,7 @@ async function resumePreparation() {
 
     const started=Date.now(),stopAt=started+60000;
     let base=preparation.baseCount||0;
-    if(base<10){
+    if(base<10 && !preparation.selected67){
       try{
         const items=await requestBatch("set",10-base,signal,0,0,stopAt-Date.now());
         if(signal.aborted)return;
@@ -1190,12 +1227,15 @@ async function resumePreparation() {
           if(preparation.questions.some(old=>questionKey(old)===questionKey(q)))continue;
           preparation.questions.push(q);base++;
         }
-        preparation.baseCount=base;
+        preparation.baseCount=base;preparation.selected67=true;
         savePreparation();progress(preparation.questions.length+' questions ready');
-      }catch(e){if(base<5||e.status!==422)throw e}
+      }catch(e){if(e.status!==422)throw e;preparation.selected67=true;savePreparation()}
     }
-    if(base<5)throw Error("Try a different chapter, difficulty or question mix.");
-    const totalOpen=()=>10+base-preparation.questions.length-kinds.reduce((n,t)=>n+reserved[t],0);
+    if(base<10&&!preparation.flex67){
+      choose67();
+      return;
+    }
+    const totalOpen=()=>20-preparation.questions.length-kinds.reduce((n,t)=>n+reserved[t],0);
     const reserved={Theory:0,Numerical:0,Mixed:0};
     const errors={Theory:0,Numerical:0,Mixed:0};
     const until={Theory:0,Numerical:0,Mixed:0};
@@ -1228,7 +1268,7 @@ async function resumePreparation() {
           let added=0;
           for(const q of batch){
             if(countType(type)>=targets[type])break;
-            if(preparation.questions.some(old=>duplicateQuestion(old,q)))continue;
+            if(preparation.questions.some(old=>similarQuestion(old.q,q.q)))continue;
             preparation.questions.push(q);added++;
           }
           if(!added) {
@@ -1255,10 +1295,10 @@ async function resumePreparation() {
     if(signal.aborted && preparation.questions.length<20)throw Error('Preparation paused.');
     const missing=kinds.filter(t=>countType(t)<targets[t]);
     if(missing.length){
-      const msg=base<10?"Not enough unseen questions matched this selection. You can start a shorter test.":fatal||results.find(r=>r.status==="rejected")?.reason?.message||reasons[missing[0]]||"Generation is taking longer than usual.";
+      const msg=fatal||results.find(r=>r.status==="rejected")?.reason?.message||reasons[missing[0]]||"Generation is taking longer than usual.";
       throw Error(missing.map(t=>(targets[t]-countType(t))+' '+t.toLowerCase()).join(', ')+' remaining. '+msg);
     }
-    if (preparation.questions.length !== 20 || base!==10) {
+    if (preparation.questions.length !== 20 || (base!==10&&!preparation.flex67)) {
       throw Error("Incomplete test.");
     }
 
